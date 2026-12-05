@@ -44,12 +44,11 @@ const DEFAULT_W = 220;
 const RAIL_W = 56;
 const PREF_KEY = '{{letters}}-side-pref';
 
-/** 页面 id → 图标：新页面没登记时退回 FileText，不会因为没图标就不显示 */
-// 页面 id → 图标。模板只带 home / board 两条路由，但常见业务页先映射好：
+// 页面 id → 图标。模板只带 home / api-docs 两条路由，但常见业务页先映射好：
 // 新加 routes/<名>.ts 时不用改这个文件，图标直接接上；未知 id 回退 FileText。
 const PAGE_ICONS: Record<string, LucideIcon> = {
   home: Home,
-  board: LayoutDashboard,
+  'api-docs': BookOpen,
   dashboard: LayoutDashboard,
   scripts: SquareCode,
   services: Server,
