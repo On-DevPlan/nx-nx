@@ -21,6 +21,10 @@ export const OPTION_TYPES = new Set(['string', 'number', 'boolean', 'enum', 'let
 
 export type OptionType = 'string' | 'number' | 'boolean' | 'enum' | 'letters';
 
+// letters 的规则单独抽出来：向导要在提问时就给出同样的格式约束，
+// 两处各写一份正则，改了这边忘了那边，用户就会在向导里填得过、执行时才报错。
+export const LETTERS_RE = /^[a-z]{1,5}$/;
+
 export interface OptionSpec {
   name: string;
   type?: OptionType;
@@ -264,7 +268,7 @@ function coerceOption(opt: OptionSpec, raw: unknown): unknown {
   }
   if (type === 'letters') {
     const s = String(raw).trim().toLowerCase();
-    if (!/^[a-z]{1,5}$/.test(s)) {
+    if (!LETTERS_RE.test(s)) {
       throw badInput(`选项 ${opt.label || opt.name} 必须是 1~5 位小写字母，收到: ${raw}`);
     }
     return s;

@@ -8,6 +8,7 @@
 // 调用处对象缺该字段即报红，消息直接展示在错误信息里。
 
 import type { ParamsCovered } from './http.js';
+import type { WizardSpec } from './field.js';
 import type { z, ZodType } from 'zod';
 
 export type FlagType = 'string' | 'number' | 'boolean' | 'array';
@@ -117,6 +118,16 @@ export interface ActionShape {
    * flow 必须在 core/terminal/flows.ts 里登记过——装载期自检盯着（registry.ts）。
    */
   interactive?: { flow: string };
+  /**
+   * 向导的额外开口（可选）。
+   *
+   * 默认只问「必填且没给」的字段——但有些命令的必填项在声明里是 optional
+   * （有替代路径），还有些字段声明期根本不可枚举（模板选项来自 template.json）。
+   * 这两种情况在这里补：ask 点名要问的字段，fields 在运行时产出动态字段。
+   *
+   * fields 拿到的是「已解析出的值」，因此顺序上先问静态字段、再问动态字段。
+   */
+  wizard?: WizardSpec;
   /**
    * 可选的 zod 输入契约：CLI 与 HTTP 的**同一条**运行时闸门。
    *

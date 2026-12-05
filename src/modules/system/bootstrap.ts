@@ -5,7 +5,6 @@
 import { readFileSync } from 'node:fs';
 import { APP_NAME, APP_DESC, APP_TITLE, storePathFromEnv, STORE_ENV } from '../../core/paths.js';
 import { templatesDir } from '../../core/templates.js';
-import { commandEntry } from '../../runtime/help.js';
 import * as template from '../template/service.js';
 
 const VERSION = (
@@ -18,8 +17,8 @@ const VERSION = (
 // commandEntry 无循环依赖，直接静态引入。
 // 该函数只在启动完成后被调用，届时 cli.js 早已求值完毕。
 export async function commandTable() {
-  const { ALL_COMMANDS } = await import('../../runtime/cli.js');
-  return ALL_COMMANDS.map(commandEntry);
+  const { ALL_COMMANDS, entryOf } = await import('../../runtime/cli.js');
+  return ALL_COMMANDS.map(entryOf);
 }
 
 // 一次拿齐面板启动所需的全部上下文。

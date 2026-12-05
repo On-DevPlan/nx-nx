@@ -3,6 +3,7 @@
 // 一条 action 一个文件：声明（id/cli/http/summary）、契约（zod schema）与实现同文件。
 // 模块 index.ts 不手工列举 action——清单由 `pnpm gen:actions` 生成。
 import { defineAction } from '../../../runtime/types/action.js';
+import { optionFields } from '../../../runtime/fields.js';
 import { collectOptions } from '../options.js';
 import * as service from '../service.js';
 
@@ -14,6 +15,13 @@ export default defineAction({
   args: ['id'],
   openFlags: true,
   flags: { dir: { type: 'string' }, set: { type: 'string' } },
+  // 与 create 同源：预览也要按选中模板的选项提问，否则预览不出真实结果。
+  wizard: {
+    fields: async (ctx) => {
+      const d = await service.describe(String(ctx.id));
+      return optionFields(d.template.options || []);
+    },
+  },
 })(
   async (ctx) => {
           const d = await service.describe(ctx.id);

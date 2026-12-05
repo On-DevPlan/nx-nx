@@ -42,6 +42,35 @@ cd ../nx-zz && pnpm install && pnpm start
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
+### 记不住命令时：三级 help
+
+```bash
+nx-nx help                  # 有哪些模块、怎么往下钻
+nx-nx help template         # 该模块的命令签名
+nx-nx help template create  # 单条命令的参数/选项表（同 nx-nx template create --help）
+nx-nx help --all            # 全表，供 grep 或一次性浏览
+```
+
+三层全部由 action 声明派生，命令增删后帮助自动跟上，不存在需要同步的文档。
+
+列表层只给签名（`nx-nx template create <id> [选项]`），必填 flag 直接进签名
+（`nx-nx sg set <id> --config <config>`）——完整 usage 带 hint，一条 `script create`
+就能把整张表撑到 150 列。参数说明只在第三层展开一次。
+
+### 记不住参数时：`--wizard`
+
+```bash
+nx-nx template create --wizard          # 等价写法：nx-nx wizard template create
+```
+
+解析已给的参数 → **只问必填且没给的** → 回看/修改 → 确认 → 打印可复跑命令 → 执行。
+问题来源是命令自己的入参声明，所以加一条命令不用另写引导代码；
+`template create` 连模板选项都现取（`letters` 这类必填项会被问到）。
+
+- 非交互环境（管道 / CI）**不提问**，只报缺哪些参数——agent 不会被挂死；
+- 与 `--json` 互斥（向导要终端，结构化输出请直接传参）；
+- 确认页可选「只看命令」，打印出来不执行。
+
 ## 内置脚本（别名模块）
 
 一次性小脚本不值得单开一个项目——写段 `.mjs` 就能跑，**内置全局函数直接可用**：

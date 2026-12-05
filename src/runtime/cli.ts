@@ -5,15 +5,11 @@
 // 新增命令只需在所属模块的 actions 里加一条。
 import { readFileSync } from 'node:fs';
 import { APP_NAME, APP_TITLE, DEFAULT_PORT, storePathFromEnv } from '../core/paths.js';
-import { toErrorPayload, exitCodeOf, badInput, specError } from '../core/errors/index.js';
-import { ACTIONS } from './registry.js';
-import {
-  cliPathsOf,
-  argSpecsOf,
-  flagSpecsOf,
-  booleanFlagNames,
-  applySpec,
-} from './spec.js';
+import { toErrorPayload, exitCodeOf, badInput, specError, CODES } from '../core/errors/index.js';
+import { ACTIONS, MODULES } from './registry.js';
+import { cliPathsOf, flagSpecsOf, booleanFlagNames, applySpec } from './spec.js';
+// 扫描器与向导层共用同一份：规则分叉会让「生成的命令」与「手敲的命令」解析出不同结果。
+import { scanTokens, mapPositionals } from './args.js';
 import {
   commandEntry,
   helpEntries,
@@ -22,10 +18,19 @@ import {
   type CommandEntry,
 } from './help.js';
 import type { ActionShape, ArgEntry, FlagSpec, TransportMeta } from './types/action.js';
+import { missingFields, type WizardCommand } from './wizard/index.js';
 
 const VERSION = (
   JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }
 ).version;
+
+// 模块标题只服务 help 的展示层：命令表本身只带 module id，标题从注册表取，
+// 避免每个 action 都抄一遍中文名。
+const MODULE_TITLES: Record<string, string> = Object.fromEntries(
+  MODULES.map((m) => [m.id as string, m.title as string]),
+);
+const entryOf = (c: AnyCommand): CommandEntry => commandEntry(c, MODULE_TITLES);
+export { entryOf };
 
 // 命令的统一结构（BUILTINS 与模块 action 的公共形状；字段按需可选）
 interface AnyCommand {
@@ -48,22 +53,33 @@ const BUILTINS: AnyCommand[] = [
   {
     id: 'serve',
     cli: ['serve'],
-    summary: `启动 Web 面板（默认 :${DEFAULT_PORT}；--port N 改端口；--no-open 不开浏览器；端口上已是本面板则直接打开它；NX_SERVE_NO_OPEN=1 全局不开浏览器）`,
+    summary: `启动 Web 面板（默认 :${DEFAULT_PORT}）`,
     flags: {
-      port: { type: 'number', default: DEFAULT_PORT },
-      'no-open': { type: 'boolean' },
+      port: { type: 'number', default: DEFAULT_PORT, hint: '监听端口' },
+      'no-open': { type: 'boolean', hint: '不开浏览器（NX_SERVE_NO_OPEN=1 全局生效）' },
     },
     run: (ctx) => cmdServe(ctx as { port?: number; 'no-open'?: boolean }),
   },
   {
     id: 'help',
     cli: ['help'],
-    summary: '显示帮助（可跟模块名或命令组，如 nx-nx help template）',
-    args: [{ name: 'topic', required: false }],
+    summary: '显示帮助：概览 / 模块 / 单条命令（--all 看全表）',
+    // 主题声明成 rest：`help template create` 与 `help template.create` 都要认，
+    // 单个位置参数接不住两段。
+    args: [{ name: 'topic', required: false, rest: true }],
+    flags: { all: { type: 'boolean', hint: '打印全部命令' } },
     // 走标准 action 形态：--json 时 emit 会序列化返回的条目，
     // 于是 `help --json` 输出的是可解析的命令表而非帮助文本
-    run: (ctx) => helpEntries(ctx.topic, ALL_COMMANDS.map(commandEntry)),
-    render: (entries, ctx) => renderHelp(entries as CommandEntry[], ctx?.topic),
+    run: (ctx) => helpEntries(ctx.topic, ALL_COMMANDS.map(entryOf)),
+    render: (entries, ctx) => {
+      const topic = Array.isArray(ctx?.topic) ? ctx.topic : ctx?.topic ? [String(ctx.topic)] : [];
+      return renderHelp(entries as CommandEntry[], {
+        all: ctx?.all === true,
+        overview: topic.length === 0,
+        label: topic.join(' ') || undefined,
+        pool: ALL_COMMANDS.map(entryOf),
+      });
+    },
   },
   // render 让 `nx-nx version` 输出裸版本号（脚本里可 `V=$(nx-nx version)`），
   // 而 `--json` 仍走序列化，保持机器可读
@@ -87,6 +103,7 @@ interface SplitGlobals {
   rest: string[];
   json: boolean;
   store?: string;
+  wizard: boolean;
 }
 
 // 全局 flag 先摘掉：它们可以出现在 argv 任意位置，不属于任何 action 的声明。
@@ -94,10 +111,16 @@ function splitGlobals(argv: string[]): SplitGlobals {
   const rest: string[] = [];
   let json = false;
   let store: string | undefined;
+  let wizard = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '--json') {
       json = true;
+      continue;
+    }
+    // --wizard：进交互式向导（缺什么问什么 → 回看 → 生成可复跑命令）。
+    if (a === '--wizard') {
+      wizard = true;
       continue;
     }
     if (a === '--store') {
@@ -110,7 +133,7 @@ function splitGlobals(argv: string[]): SplitGlobals {
     }
     rest.push(a);
   }
-  return { rest, json, store };
+  return { rest, json, store, wizard };
 }
 
 interface CommandHit {
@@ -137,59 +160,6 @@ export function resolveCommand(argv: string[]): CommandHit | null {
     }
   }
   return best ? { ...best, rest: argv.slice(bestLen) } : null;
-}
-
-interface ParsedRest {
-  positionals: string[];
-  flags: Record<string, unknown>;
-}
-
-// 解析剩余 token。布尔 flag 不吞下一个 token —— 否则 `skill install --force demo`
-// 会把 force 解析成字符串 'demo'，而 demo 本该是位置参数。
-function parseRest(rest: string[], cmd: AnyCommand): ParsedRest {
-  const bools = booleanFlagNames(cmd);
-  const positionals: string[] = [];
-  const flags: Record<string, unknown> = {};
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (!a.startsWith('--')) {
-      positionals.push(a);
-      continue;
-    }
-    const eq = a.indexOf('=');
-    if (eq > 2) {
-      flags[a.slice(2, eq)] = a.slice(eq + 1);
-      continue;
-    }
-    const key = a.slice(2);
-    const next = rest[i + 1];
-    if (!bools.has(key) && next !== undefined && !next.startsWith('--')) {
-      flags[key] = next;
-      i++;
-    } else {
-      flags[key] = true;
-    }
-  }
-  return { positionals, flags };
-}
-
-// 位置参数按声明顺序映射成具名输入；末尾声明 { rest: true } 的收集剩余全部
-function mapPositionals(positionals: string[], cmd: AnyCommand): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  let i = 0;
-  for (const spec of argSpecsOf(cmd)) {
-    if (spec.rest) {
-      out[spec.name] = positionals.slice(i);
-      i = positionals.length;
-      break;
-    }
-    if (positionals[i] !== undefined) out[spec.name] = positionals[i];
-    i++;
-  }
-  if (i < positionals.length) {
-    throw badInput(`多余的参数: ${positionals.slice(i).join(' ')}（用法见 ${APP_NAME} help）`);
-  }
-  return out;
 }
 
 // 未知 flag 直接报错——`--fiile` 这类拼写错误应该立刻被指出来，而不是被静默忽略。
@@ -313,18 +283,37 @@ async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<vo
 // ---- 主入口 ----
 
 export async function runCli(argv: string[]): Promise<void> {
-  const { rest, json, store } = splitGlobals(argv);
+  const { rest, json, store, wizard } = splitGlobals(argv);
   if (store) process.env.NX_NX_STORE = store;
 
-  const hit = resolveCommand(rest);
+  // 两种入口等价：`nx-nx <命令> --wizard` 与 `nx-nx wizard <命令>`。
+  // 前缀形式在解析命令**之前**摘掉——向导的目标是后面那整条命令，
+  // 它的 flag 不能被目标命令的参数解析吃掉。
+  let target = rest;
+  let viaWizard = wizard;
+  if (rest[0] === 'wizard') {
+    viaWizard = true;
+    target = rest.slice(1);
+  }
+
+  const hit = resolveCommand(target);
 
   // 无参数、或只有全局 flag：显示帮助（与历史行为一致，退出码 0）
   if (!hit) {
-    if (!rest.length) {
-      console.log(renderHelp(helpEntries(undefined, ALL_COMMANDS.map(commandEntry)), ''));
+    if (!target.length) {
+      if (viaWizard) {
+        fail(
+          badInput(
+            `用法: ${APP_NAME} <命令> --wizard —— 向导需要一个目标命令（如 ${APP_NAME} wizard template create）`,
+          ),
+          json,
+        );
+        return;
+      }
+      console.log(renderHelp(ALL_COMMANDS.map(entryOf), { overview: true }));
       return;
     }
-    console.error(`未知命令: ${rest.join(' ')}`);
+    console.error(`未知命令: ${target.join(' ')}`);
     console.error('运行 ' + APP_NAME + ' help 查看用法');
     process.exitCode = 1;
     return;
@@ -334,11 +323,17 @@ export async function runCli(argv: string[]): Promise<void> {
 
   try {
     if (tail.includes('--help')) {
-      printCommandHelp(cmd);
+      printCommandHelp(entryOf(cmd), ALL_COMMANDS.map(entryOf));
       return;
     }
 
-    const { positionals, flags } = parseRest(tail, cmd);
+    // 向导模式：先补齐参数，再走**完全相同的**执行通道（同一份 applySpec/run/render）。
+    if (viaWizard) {
+      await runWizard(cmd, tail, json);
+      return;
+    }
+
+    const { positionals, flags } = scanTokens(tail, booleanFlagNames(cmd));
     assertKnownFlags(flags, cmd);
     const input = { ...mapPositionals(positionals, cmd), ...flags };
     const ctx = applySpec(cmd as unknown as ActionShape, input);
@@ -360,11 +355,74 @@ export async function runCli(argv: string[]): Promise<void> {
     await emit(cmd, data, json, ctx as Record<string, unknown>);
   } catch (err) {
     fail(err, json);
+    // 只提示、不改默认行为：脚本/agent 拿到的仍是原来那条错误，退出码不变。
+    const hint = await wizardHintFor(err, cmd, tail, { json, viaWizard });
+    if (hint) console.error(hint);
   } finally {
     // CLI 是一次性进程：常驻空间会话用完就收（serve 才会一直留着）。
     const { closeAllSpaceSessions } = await import('../core/service/space-session.js');
     closeAllSpaceSessions();
   }
+}
+
+/**
+ * 缺参类失败时在交互终端里指一条路：同一组参数可以交给向导补齐。
+ *
+ * 条件收得很紧——`--json` 不掺 prose、已在向导里不指路、非 TTY 没有向导可用；
+ * 而且必须真有可问的字段（与向导共用 questionsFor，不会指进空表单）。
+ */
+async function wizardHintFor(
+  err: unknown,
+  cmd: AnyCommand,
+  tail: readonly string[],
+  opts: { json: boolean; viaWizard: boolean },
+): Promise<string | null> {
+  if (opts.json || opts.viaWizard) return null;
+  if (toErrorPayload(err).code !== CODES.INVALID_INPUT) return null;
+  const { isInteractive } = await import('../core/terminal/prompts.js');
+  if (!isInteractive()) return null;
+  if (!(await missingFields(cmd as unknown as WizardCommand, tail)).length) return null;
+  const path = cliPathsOf(cmd as unknown as ActionShape)[0]?.join(' ') ?? cmd.id;
+  return `提示: 缺参数可交互补全 —— ${APP_NAME} ${path} --wizard`;
+}
+
+/**
+ * 向导模式：缺什么问什么 → 回看/修改 → 确认 → 生成可复跑命令 → 执行。
+ *
+ * 两条铁律：
+ * 1. **非交互环境绝不提问**（stdin 不是 TTY 就直接报缺哪些参数）——
+ *    CLI 主要被 agent 驱动，提问会把 agent 会话挂死。
+ * 2. 执行仍走正常通道：向导只负责把参数凑齐，校验与渲染一处都不重写。
+ */
+async function runWizard(cmd: AnyCommand, tail: string[], json: boolean): Promise<void> {
+  if (json) throw badInput('向导模式与 --json 互斥：向导要交互式终端；要结构化输出请直接传参');
+
+  // 只有**真要问**时才要求终端。参数齐备的命令（template list 这类）在 CI 里
+  // 也该能跑——没问什么就不该拦。
+  const { isInteractive } = await import('../core/terminal/prompts.js');
+  const missing = isInteractive() ? [] : await missingFields(cmd as unknown as WizardCommand, tail);
+  if (missing.length) {
+    throw badInput(
+      `向导模式需要交互式终端（stdin 不是 TTY）。缺失参数: ${missing.join('、')}；请显式传参。`,
+    );
+  }
+
+  const { resolveWithWizard } = await import('./wizard/index.js');
+  const { clackPrompts } = await import('./wizard/prompts.js');
+  const outcome = await resolveWithWizard(cmd as unknown as WizardCommand, tail, clackPrompts);
+  if (outcome.status === 'cancelled') {
+    process.exitCode = 1;
+    return;
+  }
+  if (outcome.status === 'print-only') return;
+
+  // 生成的 token 就是执行用的 token：同一份输入、同一套校验、同一处渲染。
+  const { positionals, flags } = scanTokens(outcome.tokens, booleanFlagNames(cmd));
+  assertKnownFlags(flags, cmd);
+  const input = { ...mapPositionals(positionals, cmd), ...flags };
+  const ctx = applySpec(cmd as unknown as ActionShape, input);
+  const data = await cmd.run?.(ctx as Record<string, unknown>, { transport: 'cli' });
+  await emit(cmd, data, json, ctx as Record<string, unknown>);
 }
 
 // ---- 直接运行本文件时进入 CLI ----
