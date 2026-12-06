@@ -1,3 +1,22 @@
+## [0.22.0] - 2026-12-07
+
+### js-controller：完整结构化请求日志
+
+- **默认 `REQUEST_LOG: structured`**：每次请求在 `logs/<client>.log` 写一段完整
+  HTTP 交换——请求行 / 请求头 / 请求体、响应状态行 / 响应头 / 响应体，外加
+  `# url`、`# template`、`# params`、`# query` 与可直接复现的 `# curl`。整段是
+  纯文本，方便直接复制发给别人。
+- **请求编号**：每个请求自动生成 `req-001`，请求头写 `x-request-id`；响应若有同名
+  头则记录 `# response id`，JSON 记录里带 `id`。
+- **结构化 JSON**：`# response json` pretty 展示解析后的结构；`# JSON:` 输出一行
+  完整 JSON 记录（含 request / response）；`REQUEST_LOG_ESCAPE_NEWLINES` 额外输出
+  一行把真实换行转成 `\n` 的 body，方便贴 IM。
+- **路径参数 / query**：`ctx.http.get('/orders/:id', { params: { id: 7 },
+  query: { tag: 'x' } })` 会请求 `/orders/7?tag=x`，日志同时保留模板与最终 URL。
+- **可退回单行**：`REQUEST_LOG=line` 恢复原来的 `→ / ←` 摘要；body 上限、JSON 记录、
+  pretty、换行转义都可在 `config/env.js` 单独配置。
+- 测试：新增 params/query 与 line 模式回归；js-controller 21 项测试全绿。
+
 ## [0.21.0] - 2026-12-07
 
 ### 新模板 js-controller：零依赖的本地启动编排

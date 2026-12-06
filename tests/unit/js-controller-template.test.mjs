@@ -183,11 +183,17 @@ test('js-controller：生成 → 起 server → 探活 → client → 归档 →
       }
       assert.match(readFileSync(join(latest, 'server.log'), 'utf8'), /FAKE_LISTENING/);
       const healthLog = readFileSync(join(latest, 'logs', 'health.log'), 'utf8');
-      assert.match(healthLog, /→ GET \/health/);
+      assert.match(healthLog, /GET \/health HTTP\/1\.1/);
+      assert.match(healthLog, new RegExp(`Host: 127\\.0\\.0\\.1:${port}`));
+      assert.match(healthLog, /x-request-id: req-001/);
+      assert.match(healthLog, /HTTP\/1\.1 200 OK/);
+      assert.match(healthLog, /# response json:/);
+      assert.match(healthLog, /# curl: curl -X GET/);
+      assert.match(healthLog, /# JSON: \{/);
       const clientsLog = readFileSync(join(latest, 'clients.log'), 'utf8');
-      assert.match(clientsLog, /→ GET \/health/);
-      assert.match(clientsLog, /← 200 GET \/health/);
-      assert.doesNotMatch(clientsLog, /GET \/ping/, '默认不跑可能 404 的 /ping');
+      assert.match(clientsLog, /GET \/health HTTP\/1\.1/);
+      assert.match(clientsLog, /# client: health@latest/);
+      assert.doesNotMatch(clientsLog, /GET \/ping HTTP\/1\.1/, '默认不跑可能 404 的 /ping');
     });
 
     await t.test('每个 client 独立日志，同时双写 clients.log', async () => {
@@ -197,13 +203,45 @@ test('js-controller：生成 → 起 server → 探活 → client → 归档 →
       const latest = join(CTRL, 'runs', 'latest');
       const h = readFileSync(join(latest, 'logs', 'health.log'), 'utf8');
       const p = readFileSync(join(latest, 'logs', 'ping.log'), 'utf8');
-      assert.match(h, /→ GET \/health/);
-      assert.doesNotMatch(h, /GET \/ping/);
-      assert.match(p, /→ GET \/ping/);
-      assert.doesNotMatch(p, /GET \/health/);
+      assert.match(h, /GET \/health HTTP\/1\.1/);
+      assert.doesNotMatch(h, /GET \/ping HTTP\/1\.1/);
+      assert.match(p, /GET \/ping HTTP\/1\.1/);
+      assert.doesNotMatch(p, /GET \/health HTTP\/1\.1/);
       const combined = readFileSync(join(latest, 'clients.log'), 'utf8');
-      assert.match(combined, /client:health/);
-      assert.match(combined, /client:ping/);
+      assert.match(combined, /# client: health@latest/);
+      assert.match(combined, /# client: ping@latest/);
+    });
+
+    await t.test('params/query：URL、路径模板、参数与 curl 都在结构化日志里', async () => {
+      mkdirSync(join(CTRL, 'clients', 'param-probe'), { recursive: true });
+      writeFileSync(
+        join(CTRL, 'clients', 'param-probe', 'latest.js'),
+        "export default async function run(ctx) {\n" +
+          "  return ctx.http.get('/orders/:id', { params: { id: 7 }, query: { tag: 'x' }, label: 'probe' });\n" +
+          '}\n',
+        'utf8',
+      );
+      const r = await runMain(['--client', 'param-probe', '--no-refresh', '--json']);
+      assert.equal(r.code, 0, r.stderr + r.stdout);
+      const log = readFileSync(join(CTRL, 'runs', 'latest', 'logs', 'param-probe.log'), 'utf8');
+      assert.match(log, /GET \/orders\/7\?tag=x HTTP\/1\.1/);
+      assert.match(log, /# template: \/orders\/:id/);
+      assert.match(log, /# params: \{"id":7\}/);
+      assert.match(log, /# query: \{"tag":"x"\}/);
+      assert.match(log, new RegExp(`# url: http://127\\.0\\.0\\.1:${port}/orders/7\\?tag=x`));
+      assert.match(log, /# curl: curl -X GET/);
+      assert.match(log, /"response":\{"requestId":null,"status":200/);
+    });
+
+    await t.test('REQUEST_LOG=line 退回单行摘要', async () => {
+      const r = await runMain(['--client', 'health', '--no-refresh', '--json'], {
+        JSC_REQUEST_LOG: 'line',
+      });
+      assert.equal(r.code, 0, r.stderr + r.stdout);
+      const log = readFileSync(join(CTRL, 'runs', 'latest', 'logs', 'health.log'), 'utf8');
+      assert.match(log, /→ GET \/health/);
+      assert.match(log, /← 200 GET \/health/);
+      assert.doesNotMatch(log, /HTTP\/1\.1/);
     });
 
     await t.test('--no-refresh 复用同一 PID，不重起', async () => {

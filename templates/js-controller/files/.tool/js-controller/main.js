@@ -252,7 +252,15 @@ async function runClients({ plan, logger, roundDir, serverInfo, clientEnv }) {
         env: clientEnv,
         root: HERE,
         logger: cLogger,
-        http: createHttp({ env: clientEnv, logger: cLogger }),
+        http: createHttp({
+          env: clientEnv,
+          logger: cLogger,
+          context: {
+            client: { name: client.name, version: client.version },
+            round: roundName(roundDir),
+            serverPid: serverInfo.pid,
+          },
+        }),
         server: serverInfo,
         client,
       });

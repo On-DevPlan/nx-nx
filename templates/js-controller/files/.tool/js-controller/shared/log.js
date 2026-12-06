@@ -31,6 +31,14 @@ export function createLogger({ file, alsoFile, scope = 'main', level = 'info', m
     if (mirror) process.stdout.write(line);
   };
 
+  // 原样写一段多行文本（不加时间戳前缀）。HTTP 请求/响应块必须能整段复制，
+  // 每一行都插前缀会让人没法直接粘到 curl / 复现工具里。
+  const block = (text) => {
+    const chunk = String(text).endsWith('\n') ? String(text) : `${text}\n`;
+    for (const f of files) appendFileSync(f, chunk, 'utf8');
+    if (mirror) process.stdout.write(chunk);
+  };
+
   return {
     file,
     alsoFile,
@@ -41,6 +49,7 @@ export function createLogger({ file, alsoFile, scope = 'main', level = 'info', m
     info: (m) => write('info', m),
     warn: (m) => write('warn', m),
     error: (m) => write('error', m),
+    block,
     child: (name) => createLogger({ file, alsoFile, scope: `${scope}:${name}`, level, mirror }),
   };
 }

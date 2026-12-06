@@ -44,6 +44,7 @@ node main.js
 | 用 node 代理 mvn 启动 server，子进程跑 | `main.js` + `shared/process.js` + `server/latest.js` |
 | 主 JS 探活阻塞，成功后跑 client | `shared/probe.js` + `main.js` |
 | server / client 日志都重定向到文件 | `runs/<时间戳>/server.log`、`clients.log` |
+| 每个请求可完整复现 | structured 模式：请求/响应头体 + URL/params/query/curl + JSON 记录；`REQUEST_LOG=line` 退回单行摘要 |
 | 一轮一目录，latest 永远最新 | `shared/rounds.js` + `runs/latest/` |
 | 每轮支持 refresh 参数：默认重起，false 复用 | `config/env.js` 的 `REFRESH` + `--refresh/--no-refresh` |
 | 直接按端口关进程 | `shared/process.js` 的 `killByPort` |

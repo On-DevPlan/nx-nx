@@ -27,6 +27,35 @@
 - **overlay 模板**：只有 `files/` 顶层恰好一个目录（本模板是 `.tool/`）才允许这种
   创建方式；多个顶层目录/文件的模板仍要求空目录，避免污染项目根。
 
+## 请求日志
+
+默认 `REQUEST_LOG: 'structured'`：每次请求在 `logs/<client>.log` 里写成一段完整
+HTTP 交换，整段纯文本，可直接复制给别人复现：
+
+- 请求行 / 请求头 / 请求体；
+- 响应状态行 / 响应头 / 响应体；
+- `# url`、`# template`、`# params`、`# query`、`# curl`；
+- `# response json`：解析后的 JSON 结构（pretty）；
+- `# JSON`：一行完整 JSON 记录，含 `id` / `request` / `response`；
+- 每个请求有编号（`# id: req-001`），请求头带 `x-request-id`；
+  响应有同名头时记 `# response id`。
+
+`config/env.js` 可调：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `REQUEST_LOG` | `structured` | `line` = 退回原来的单行 `→ / ←` 摘要 |
+| `REQUEST_LOG_JSON` | `true` | 是否写一行完整 JSON 记录 |
+| `REQUEST_LOG_PRETTY_JSON` | `true` | 响应块里是否 pretty 展示 JSON |
+| `REQUEST_LOG_ESCAPE_NEWLINES` | `true` | 是否额外输出一行把真实换行转成 `\n` 的 body |
+| `REQUEST_LOG_BODY_LIMIT` | `0` | body 落日志的字符上限，0 = 不截断 |
+
+路径参数与 query 直接在 client 里写：
+
+```js
+ctx.http.get('/orders/:id', { params: { id: 7 }, query: { tag: 'x' } });
+```
+
 ## 目录
 
 ```

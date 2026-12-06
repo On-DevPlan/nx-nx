@@ -49,6 +49,19 @@ export const env = {
   BASE_PATH: process.env.JSC_BASE_PATH || '',
   REQUEST_TIMEOUT_MS: num(process.env.JSC_REQUEST_TIMEOUT_MS, 15000),
 
+  // ---- 请求日志 ----
+  // structured（默认）= 完整 HTTP 请求/响应 + URL/模板/参数/curl/JSON 记录
+  // line = 原来的单行摘要
+  REQUEST_LOG: process.env.JSC_REQUEST_LOG || 'structured',
+  // 请求/响应 body 落日志的字符上限；0 = 不截断
+  REQUEST_LOG_BODY_LIMIT: Math.max(0, Number(process.env.JSC_REQUEST_LOG_BODY_LIMIT) || 0),
+  // 是否额外写一行完整 JSON 记录（含 id / request / response）
+  REQUEST_LOG_JSON: process.env.JSC_REQUEST_LOG_JSON !== '0',
+  // 是否在响应块里额外 pretty 展示解析后的 JSON
+  REQUEST_LOG_PRETTY_JSON: process.env.JSC_REQUEST_LOG_PRETTY_JSON !== '0',
+  // 是否额外输出一行把真实换行转成 \n 的 body（方便贴 IM）
+  REQUEST_LOG_ESCAPE_NEWLINES: process.env.JSC_REQUEST_LOG_ESCAPE_NEWLINES !== '0',
+
   // ---- 控制器 ----
   REFRESH: process.env.JSC_REFRESH !== '0', // 默认 true：只有重起才能拿到本轮完整 server 日志
   ARCHIVE_RUNS: num(process.env.JSC_ARCHIVE_RUNS, 20), // runs 保留最近多少轮
