@@ -321,9 +321,11 @@ async function runCommand(args) {
       const probe = await probeOnce({ host: env.HOST, port: spec.port, path: spec.probePath, timeoutMs: 2000 });
       if (probe.alive) {
         reused = true;
-        serverPid = pidsOnPort(spec.port)[0] ?? null;
-        // 复用时要记住「这个 server 的完整日志在哪一轮」——prune 必须保护它。
         const info = readServerInfo(RUNTIME_DIR);
+        // 端口反查失败（缺 lsof/ss 或权限不足）时，用上一次写下的 pid 兜底；
+        // 否则复用轮的 serverPid 会变 null，出生轮保护与 summary 都失真。
+        serverPid = pidsOnPort(spec.port)[0] ?? info?.pid ?? null;
+        // 复用时要记住「这个 server 的完整日志在哪一轮」——prune 必须保护它。
         originRound = info && Number(info.pid) === Number(serverPid) ? info.round : null;
         if (!originRound) originRound = findOriginRound(serverPid);
         writeServerInfo(RUNTIME_DIR, {

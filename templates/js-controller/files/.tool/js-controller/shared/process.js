@@ -54,7 +54,10 @@ export function pidsOnPort(port) {
   }
 
   try {
-    const out = execFileSync('lsof', ['-ti', `tcp:${p}`], { encoding: 'utf8' });
+    // 关键：只取 LISTEN 状态的套接字。裸 `lsof -ti tcp:port` 会把「连上来的
+    // client」也列出来——主控自己就是 client，会把自己当 server PID，
+    // 导致 --no-refresh 复用/出生轮匹配全错，甚至 --stop 杀掉自己。
+    const out = execFileSync('lsof', ['-nP', `-iTCP:${p}`, '-sTCP:LISTEN', '-ti'], { encoding: 'utf8' });
     return [...new Set(out.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   } catch {
     // 最小容器里可能没有 lsof；ss 属于 iproute2，通常更常见。
