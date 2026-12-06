@@ -3,7 +3,7 @@
 import net from 'node:net';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { listTemplates as coreList, loadTemplate, resolveVars, renderString, decorateMeta } from '../../core/templates.js';
+import { listTemplates as coreList, loadTemplate, resolveVars, renderString, decorateMeta, detectOutputMode } from '../../core/templates.js';
 import { resolveOptions, applyBeforeGenerate, applyAfterGenerate, readTemplateReadme } from '../../core/template-hooks.js';
 import { generate, listVarExpansions, walkTemplate } from '../../core/generate.js';
 import { badInput } from '../../core/errors/index.js';
@@ -57,11 +57,12 @@ export async function describe(id: unknown, opts: { vars?: Record<string, unknow
   const { meta, dir } = await loadTemplate(id);
   const options = await resolveOptions(meta, dir, hookCtx());
   const readme = await readTemplateReadme(dir);
+  const outputMode = await detectOutputMode(meta, dir);
 
   // 元数据里的展示文本做宽松渲染：调用方给了 letters 就把 {{name}} 填上
   // （面板预览时用），没给则原样保留 {{name}}——让用户看懂「这里会变成我的项目名」。
   const vars = opts.vars || {};
-  const decorated = decorateMeta({ ...meta, options }, vars);
+  const decorated = decorateMeta({ ...meta, outputMode, options }, vars);
 
   return {
     status: 'ok',
@@ -128,25 +129,37 @@ export async function create({
   const resolvedOptions = await resolveOptions(meta, dir, hookCtx());
   let vars = resolveVars({ ...meta, options: resolvedOptions }, options);
 
-  // rawDir 在钩子前就取好：list-var 类模板（outputMode=siblings，如 std-a-lang）的钩子
-  // 要在 beforeGenerate 里判断「缺 --dir」并当场报错，而不是等到写盘才发现目录嵌错。
+  // rawDir 在钩子前就取好：overlay / siblings 模板的钩子要在 beforeGenerate
+  // 里判断目录语义，而不是等到写盘才发现目录嵌错。
+  const outputMode = await detectOutputMode(meta, dir);
   const rawDir = options.dir;
-  vars = await applyBeforeGenerate(dir, vars, hookCtx({ cwd, dir: rawDir }));
+  const hookDir = rawDir ?? (outputMode === 'overlay' ? cwd : undefined);
+  vars = await applyBeforeGenerate(dir, vars, hookCtx({ cwd, dir: hookDir }));
 
   // siblings 模板：targetDir 始终来自 --dir，name 不派生；普通模板依旧用 vars.name 兜底。
-  if (!rawDir && !vars.name && meta.outputMode !== 'siblings') {
+  if (!rawDir && !vars.name && outputMode !== 'siblings' && outputMode !== 'overlay') {
     throw badInput('模板没有产出项目名——请检查 template.json 是否声明了 namePrefix 与 letters 选项');
   }
 
+  // overlay：产物是一个子模块（如 .tool/js-controller），默认写进当前项目根；
+  // 目标目录允许非空，但 generate 会拒绝覆盖任何已存在文件。
   const targetDir: AbsolutePath = asAbsolutePath(
     rawDir
       ? isAbsolute(String(rawDir))
         ? String(rawDir)
         : resolve(cwd, String(rawDir))
-      : resolve(cwd, String(vars.name)),
+      : outputMode === 'overlay'
+        ? resolve(cwd)
+        : resolve(cwd, String(vars.name)),
   );
 
-  const result = await generate({ templateDir: dir, targetDir, vars, dryRun });
+  const result = await generate({
+    templateDir: dir,
+    targetDir,
+    vars,
+    dryRun,
+    allowExisting: outputMode === 'overlay',
+  });
 
   // 生成后钩子：模板专属的二进制产物（如 logo 六件套）。
   // 放这里而不是 generate 内部，是为了让通用生成器永远不认识「图片」这个概念。

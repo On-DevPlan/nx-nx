@@ -65,6 +65,11 @@ export interface GenerateInput {
   targetDir: AbsolutePath; // 输出目录（绝对路径）
   vars: Record<string, unknown>; // resolveVars 的产物
   dryRun?: boolean; // true 时只算不写
+  /**
+   * overlay 模板：目标目录允许非空（往现有项目里补子模块），
+   * 但任何将要写出的文件已存在时整体拒绝——绝不覆盖。
+   */
+  allowExisting?: boolean;
 }
 
 export interface GenerateResult {
@@ -78,59 +83,87 @@ export async function generate({
   targetDir,
   vars,
   dryRun = false,
+  allowExisting = false,
 }: GenerateInput): Promise<GenerateResult> {
   const srcRoot = join(templateDir, 'files');
   if (!existsSync(srcRoot)) {
     throw badInput(`模板缺少 files/ 目录: ${templateDir}`);
   }
 
-  if (!dryRun) await assertTargetUsable(targetDir);
+  // 普通模板：目标目录必须为空——这个检查必须在渲染变量/路径之前，
+  // 否则「目录非空」会被更早的变量错误盖掉（旧行为与用户预期都是先报目录）。
+  if (!dryRun && !allowExisting) await assertTargetUsable(targetDir);
 
   const rels = await walkTemplate(srcRoot as AbsolutePath);
-  const written: string[] = [];
   const targetRoot = resolve(targetDir);
+  // 先展开成完整计划：路径校验与「已存在文件」预检都在写盘之前完成，
+  // overlay 模板不会出现「写了前几个文件才发现冲突」的半成品。
+  const plan = rels.flatMap((rel) =>
+    listVarExpansions(rel, vars).map((e) => ({ rel, outRel: e.path, replicaVars: e.vars })),
+  );
 
-  for (const rel of rels) {
-    // 列表变量展开：路径里含列表变量 → 每个列表元素各生成一份副本。
-    // 副本内：列表变量降为标量，其他变量同全局 vars；文本渲染也用同一份副本 vars。
-    const expansions = listVarExpansions(rel, vars);
-    for (const { path: outRel, vars: replicaVars } of expansions) {
-      // 路径本身也可能含占位符（如 bin/{{letters}}.mjs）
-      const norm = outRel.split('/').join(sep);
+  if (!dryRun && allowExisting) {
+    const conflicts: string[] = [];
+    for (const item of plan) {
+      const abs = resolveSafeTarget({ targetDir, targetRoot, outRel: item.outRel, rel: item.rel });
+      if (existsSync(abs)) conflicts.push(item.outRel);
+    }
+    if (conflicts.length) {
+      const shown = conflicts.slice(0, 8).join(', ');
+      const more = conflicts.length > 8 ? ` 等 ${conflicts.length} 个` : '';
+      throw blocked(
+        `overlay 模板不会覆盖已存在的文件: ${shown}${more}。` +
+          '如需更新，请先删除模板自己的子目录（例如 .tool/js-controller）或逐项确认后重跑。',
+      );
+    }
+  }
 
-      // 渲染后的每一段都必须是正常路径段：
-      //  - 含 '..' 段的一律拒绝，**即使 resolve 后仍在目标目录内**。
-      //    （'bin/../x' 规范化后是目标内的 'x'，逃逸检查抓不住它；
-      //    但「模板变量把 .. 带进路径」本身就说明输入没洗干净——
-      //    让它悄悄变成另一个目录名，不如当场报错。）
-      //  - 盘符/绝对路径段同理。
-      if (norm.split(sep).some((s) => s === '..' || s === '.' || /^[A-Za-z]:$/.test(s))) {
-        throw badInput(`渲染后的路径含非法段（.. 或 . 或盘符）: ${rel} → ${outRel}`);
-      }
+  const written: string[] = [];
 
-      // 防穿越：解析成绝对路径后必须仍落在目标目录内。
-      // 比对解析结果，而不是字符串前缀——后者挡不住编码变形。
-      const abs = resolve(targetDir, norm) as AbsolutePath;
-      if (abs !== targetRoot && !abs.startsWith(targetRoot + sep)) {
-        throw badInput(`渲染后的路径越出目标目录: ${rel} → ${outRel}`);
-      }
+  for (const { rel, outRel, replicaVars } of plan) {
+    const abs = resolveSafeTarget({ targetDir, targetRoot, outRel, rel });
 
-      written.push(norm.split(sep).join('/'));
-      if (dryRun) continue;
+    written.push(outRel);
+    if (dryRun) continue;
 
-      await fsp.mkdir(dirname(abs), { recursive: true });
+    await fsp.mkdir(dirname(abs), { recursive: true });
 
-      const srcAbs = join(srcRoot, rel);
-      if (isTextPath(rel)) {
-        const text = await fsp.readFile(srcAbs, 'utf8');
-        await fsp.writeFile(abs, renderString(text, replicaVars), 'utf8');
-      } else {
-        await fsp.copyFile(srcAbs, abs);
-      }
+    const srcAbs = join(srcRoot, rel);
+    if (isTextPath(rel)) {
+      const text = await fsp.readFile(srcAbs, 'utf8');
+      await fsp.writeFile(abs, renderString(text, replicaVars), 'utf8');
+    } else {
+      await fsp.copyFile(srcAbs, abs);
     }
   }
 
   return { files: written, created: written.length, dryRun };
+}
+
+// 渲染后的每一段都必须是正常路径段；解析后必须仍落在目标目录内。
+// overlay 模板允许目标目录非空，但路径安全的尺度与普通模板完全一致。
+function resolveSafeTarget({
+  targetDir,
+  targetRoot,
+  outRel,
+  rel,
+}: {
+  targetDir: string;
+  targetRoot: string;
+  outRel: string;
+  rel: string;
+}): string {
+  const norm = outRel.split('/').join(sep);
+
+  if (norm.split(sep).some((s) => s === '..' || s === '.' || /^[A-Za-z]:$/.test(s))) {
+    throw badInput(`渲染后的路径含非法段（.. 或 . 或盘符）: ${rel} → ${outRel}`);
+  }
+
+  const abs = resolve(targetDir, norm);
+  if (abs !== targetRoot && !abs.startsWith(targetRoot + sep)) {
+    throw badInput(`渲染后的路径越出目标目录: ${rel} → ${outRel}`);
+  }
+  return abs;
 }
 
 // 相对路径工具：面板展示用（绝对路径太长）

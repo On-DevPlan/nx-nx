@@ -58,8 +58,8 @@ function OptionGroup({
 }
 
 // siblings 模板缺输出目录时的固定阻塞项——同 issues 形态，让按钮门禁与底部提示走同一通道。
-function missingDirIssue(): OptionIssue {
-  return { kind: 'missing', name: 'dir', label: '输出目录', message: 'a_<lang>/ 们的父目录（必填，空目录）' };
+function missingDirIssue(message = 'a_<lang>/ 们的父目录（必填，空目录）'): OptionIssue {
+  return { kind: 'missing', name: 'dir', label: '输出目录', message };
 }
 
 export default function CreateView() {
@@ -118,15 +118,23 @@ export default function CreateView() {
   // siblings 模板（outputMode='siblings'）的输出目录是 a_<lang>/ 们的父目录，必须用户填——
   // 不能按 projectName 猜 a_ts，那会嵌出 a_ts/a_ts。
   const siblingsMode = tpl?.outputMode === 'siblings';
+  // overlay 模板（outputMode='overlay'）是往现有项目里补一个子模块（如 .tool/xxx），
+  // 输出目录可以留空 = 当前目录；非空目录是正常场景，不做「必须空目录」的阻塞。
+  const overlayMode = tpl?.outputMode === 'overlay';
   // siblings + 空 outDir = 多一条阻塞，走 issues 单一来源让按钮与底部提示同源。
-  const allIssues = siblingsMode && !outDir ? [...issues, missingDirIssue()] : issues;
+  // overlay 在面板里也要求填项目根：面板进程的 cwd 不等于用户的项目，留空会静默落错地方；
+  // CLI 仍然支持省略 --dir = 当前目录。
+  const allIssues =
+    (siblingsMode || overlayMode) && !outDir
+      ? [...issues, missingDirIssue(overlayMode ? '项目根（面板里必填；CLI 可省略 = 当前目录）' : undefined)]
+      : issues;
 
-  // 默认跟着 projectName 走，siblings 留空；用户改过就不再自动覆盖
+  // 默认跟着 projectName 走，siblings / overlay 留空；用户改过就不再自动覆盖
   const dirTouched = useRef(false);
   useEffect(() => {
     if (dirTouched.current) return;
-    setOutDir(siblingsMode ? '' : projectName);
-  }, [projectName, siblingsMode]);
+    setOutDir(siblingsMode || overlayMode ? '' : projectName);
+  }, [projectName, siblingsMode, overlayMode]);
 
   // logo 预览用字母；没有 letters 的模板从项目名里取（mono-gf 的项目名就很够看）
   const logoLetters =
@@ -137,7 +145,8 @@ export default function CreateView() {
   // 目录可用性即时检查（防抖 400ms，避免每敲一个字都打接口）
   useEffect(() => {
     if (dirTimer.current) clearTimeout(dirTimer.current);
-    if (!outDir) {
+    // overlay：非空是预期（现有项目），不需要「空目录才算可用」的提示。
+    if (!outDir || overlayMode) {
       setDirState(null);
       return;
     }
@@ -149,7 +158,7 @@ export default function CreateView() {
     return () => {
       if (dirTimer.current) clearTimeout(dirTimer.current);
     };
-  }, [outDir, client]);
+  }, [outDir, client, overlayMode]);
 
   const setOpt = useCallback((name: string, v: unknown) =>
     setValues((s) => ({ ...s, [name]: v })), []);
@@ -186,7 +195,9 @@ export default function CreateView() {
     // 手动开确认框：node 渲染在组件根部，用户点「确定」resolve(true)。
     const ok = await dialog({
       title: '确认生成',
-      message: `将在以下目录创建 ${preview?.count ?? '若干'} 个文件：\n${outDir}\n\n生成器不会覆盖已有内容；目录非空会被拒绝。`,
+      message: overlayMode
+        ? `将在项目根创建 ${preview?.count ?? '若干'} 个文件：\n${outDir || '当前目录'}\n\n只写模板自己的子模块（如 .tool/js-controller）；已存在的同名文件会被拒绝，绝不覆盖。`
+        : `将在以下目录创建 ${preview?.count ?? '若干'} 个文件：\n${outDir}\n\n生成器不会覆盖已有内容；目录非空会被拒绝。`,
       okText: '生成',
     });
     if (!ok) return;
@@ -259,7 +270,7 @@ export default function CreateView() {
           <div className="opt-row">
             <label className="opt-label" htmlFor="opt-dir">
               输出目录
-              {siblingsMode ? <span className="req" title="必填">*</span> : <span className="opt-badge">选填</span>}
+              {siblingsMode || overlayMode ? <span className="req" title="必填">*</span> : <span className="opt-badge">选填</span>}
             </label>
             <Input
               id="opt-dir"
@@ -272,9 +283,11 @@ export default function CreateView() {
             <div className="opt-hint">
               {siblingsMode
                 ? 'a_<lang>/ 们的父目录（必填、空目录，生成器拒绝非空）'
-                : projectName
-                  ? `留空则用项目名 ${projectName}（相对当前工作目录）`
-                  : '留空则用模板推导的项目名'}
+                : overlayMode
+                  ? '项目根（面板里必填；CLI 可省略 = 当前目录）。只写 .tool/ 子模块，已有的同名文件会被拒绝'
+                  : projectName
+                    ? `留空则用项目名 ${projectName}（相对当前工作目录）`
+                    : '留空则用模板推导的项目名'}
             </div>
             {dirState && (
               <div className={'opt-hint' + (dirState.usable ? '' : ' bad')}>

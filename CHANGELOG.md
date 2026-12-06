@@ -1,3 +1,76 @@
+## [0.21.0] - 2026-12-07
+
+### 新模板 js-controller：零依赖的本地启动编排
+
+给「已有项目」补一层能被 agent 直接读懂的启动器，产物固定落在
+`<目标目录>/.tool/js-controller`，与 `server-cli-web` 等骨架模板并列：
+
+- **唯一主控 `main.js`**：读 `config/` → 自动登记 client → 起/复用 server →
+  JS 探活阻塞 → 按 1/0 跑 client → 归档。`shared/` 只做库，`scripts/` 只做维护，
+  不存在第二个「管理人」。
+- **mvn 子进程 + 日志重定向**：`server/latest.js` 描述 `mvn spring-boot:run`，
+  `shared/process.js` 以 detached 子进程启动，stdout/stderr 全进本轮 `server.log`；
+  主控退出后 server 继续存活，下一轮可复用。
+- **refresh 两种语义**：默认 `true` 先按端口杀旧进程再起（拿到完整闭环日志）；
+  `--no-refresh` 则探活通过就复用（summary 标记 `reused: true` 与同一 PID）。
+  按端口关闭在 Windows 走 `netstat -ano` + `taskkill /T /F`，POSIX 走 `lsof -ti`。
+- **client 版本化 + 目录即注册**：`clients/<名字>/latest.js` 是默认版本，同目录
+  `v1.js` / `v2.js` 是历史版本；**配置 key 直接用文件名当版本**（`ping@latest` /
+  `ping@v1`），每次 `node main.js` 自动扫目录补新行（默认 0），用户只改 0/1。
+  `old*` 开头的文件是归档版本：不登记进配置，仍可 `--client ping@oldX` 显式回跑；
+  `--client ping@v1` 也可临时忽略开关。`server/` 同样支持 `--server-version`。
+- **源码与运行结果分家**：`clients/` 只放多版本 client 源码，`server/` 只放 server
+  源码；每轮产物（脚本快照 + server.log + clients.log + logs/<client>.log +
+  summary.json）统一进 `runs/<时间戳>/`，`runs/latest/` 是最新一轮副本。
+  旧轮次按 `ARCHIVE_RUNS` 保留，复用的 server 出生轮额外保护。
+- **每个请求都写日志**：业务 client 只调 `ctx.http`，请求行 / 响应 / 失败由
+  `shared/http.js` 统一记录，不靠每个 client 自觉。
+- **零依赖**：只用 `node:fs / node:http / node:net / node:child_process`，
+  内网装不了包也能跑；`scripts/init.js` 幂等补齐目录与配置，支持新增 client、
+  生成版本快照。
+- **overlay 输出模式（引擎新能力）**：只有模板 `files/` 顶层**恰好一个目录**时
+  才判定为 `outputMode: "overlay"`（避免把多个目录 / 文件散进项目根）；此时
+  `template create` 默认写当前项目根、不再要求空目录，但会预检所有目标文件，
+  只要有一个同名文件就整体拒绝，绝不覆盖。多个顶层目录或顶层文件的模板仍是
+  普通模板，继续要求空目录；显式声明 overlay 但形状不符会直接报模板错误。
+  `js-controller` 因此可以直接在现有项目里 `nx-nx template create js-controller`，
+  产物只落 `.tool/js-controller`。
+- **验证**：新增 `tests/unit/js-controller-template.test.mjs`，真实生成后用一个
+  node 假 server 跑首轮 / `--no-refresh` 复用 / `--refresh` 换 PID / 1-0 开关 /
+  `@v1` 版本 / 自动登记 / 启动失败 / `--stop` 释放端口；模板库渲染长跑测试同时覆盖。
+- **独立评审后的加固**：
+  - Windows 上 `mvn` 是 `mvn.cmd`，`spawn('mvn')` 会 `ENOENT`、`spawn('mvn.cmd')`
+    会 `EINVAL`——改为 `shared/supervisor.js`（node.exe，detached）+ `cmd.exe`
+    代理：supervisor 跨主控退出保活，cmd 以非 detached 继承 stdout/stderr，
+    所以 `mvn` 能起来且 `server.log` 不空；用假 `mvn.cmd` 实测。
+    `.exe`（如 `node`）仍直连，避免多一层进程。
+  - **每个 client 一条独立日志**：`runs/latest/logs/<client>.log`（版本固定时
+    文件名带 `@版本`），同时双写 `clients.log` 时间线；`server.log` 保持独立。
+    用真实 nx-nx 服务验证过：请求产生日志 → `--stop` → 再跑一轮，旧轮的
+    `server.log` / `clients.log` / `logs/*.log` 完整留在 `rounds/<时间戳>/`，
+    latest 只保留新轮日志。
+  - `pruneRounds` 保护「正在被复用的 server 的出生轮」：`--no-refresh` 多轮后，
+    那份 `server.log` 是该 server 唯一的完整日志，不能被 `ARCHIVE_RUNS` 删掉。
+  - client 的 `http` 与 `--stop` 改用 `server` 脚本的 `port`（此前探活用
+    `spec.port`、请求和关闭用 `env.PORT`，server 覆盖端口时会打错地址）。
+  - `--refresh` 发现端口未释放（杀不掉 / 被无关进程占用）时立即中止，不再
+    继续起新 server 让探活误命中旧服务。
+  - 版本号也是文件名：`--client ping@../../evil` 这类路径穿越在 `resolveVersioned`
+    处拒绝，控制器目录外的 JS 不会被 `import()`。
+  - 默认 client 改为 `health: 1`（请求 `PROBE_PATH`，任何有探活端点的项目都能跑通）、
+    `ping: 0`（示例 `/ping` 后端不一定有，避免首跑 404）。
+  - `init --check` 把 `main.js` / `shared/*` 纳入本体检查，缺失时明确说「无法自动
+    重建」，不再谎报「结构完整」。
+  - `publishLatest` 重建 latest 后补回 `.gitkeep`；`--list` 改为只读（新 client
+    只在输出里补 `[0]`，不写配置）。
+  - `template.json` 声明 `outputMode: "overlay"`，面板据此把输出目录标为必填
+    （面板进程的 cwd 不等于用户项目，留空会落错地方；CLI 仍可省略 = 当前目录）；
+    生成物只落 `<目标目录>/.tool/js-controller`，不再在项目根写 README。
+  - **Windows 闪屏修复**：服务组 / 空间会话的 runner 子进程补 `windowsHide: true`。
+    `nx-nx serve` 恢复 watcher 并重启脚本时，detached node 子进程默认会开控制台窗口，
+    用户会看到 cmd 连续闪屏；这些子进程本来就不需要可见窗口。已启动的旧 serve
+    需要重启一次才会生效。
+
 ## [0.20.1] - 2026-11-26
 
 ### server-cli-web 模板：关停修复 + 文档对齐 + 删除不可达顶栏壳

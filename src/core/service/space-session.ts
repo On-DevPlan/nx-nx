@@ -105,6 +105,7 @@ class SpaceSession {
     const child = spawn(process.execPath, [runnerPath()], {
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     this.child = child;
     this.buf = '';

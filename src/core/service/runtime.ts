@@ -188,6 +188,9 @@ export async function startGroup(
       cwd,
       stdio: ['ignore', fd, fd],
       env: sharedEnv(g, launch),
+      // Windows 上 detached 子进程默认会开一个控制台窗口；watcher 重启服务时
+      // 用户会看到一连串 cmd 闪屏。服务进程不需要可见窗口。
+      windowsHide: true,
     },
   );
   child.unref();

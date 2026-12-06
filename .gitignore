@@ -17,6 +17,10 @@ src/web/frontend/public/
 # 本机临时产物（验证用生成项目、一次性脚本）。temp/ 历史上从未入库。
 temp/
 
+# 本地工具产物（如 js-controller 的 .tool/js-controller）：本机运行数据，不入库。
+# 必须锚定仓库根：模板自己的 files/.tool/ 要能入库。
+/.tool/
+
 # Playwright E2E：测试数据目录 + 失败产物（截图 / trace / 报告）
 .e2e-home/
 .sg-nx-kv-home/

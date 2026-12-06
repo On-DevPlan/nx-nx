@@ -154,7 +154,7 @@ export function runSpaceAction(
   if (opts.args) env['NX_NS_ARGS_JSON'] = JSON.stringify(opts.args);
 
   return new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, argv, { env });
+    const child = spawn(process.execPath, argv, { env, windowsHide: true });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {

@@ -17,6 +17,27 @@ node bin/nx-nx.mjs template create server-cli-web --letters zz --dir ../nx-zz
 cd ../nx-zz && pnpm install && pnpm start
 ```
 
+## 已有模板
+
+| 模板 | 作用 |
+| --- | --- |
+| `server-cli-web` | serve 驱动的 CLI + Web 面板骨架（TS）：CLI 与 API 同源、编译期类型安全、带发版流水线 |
+| `mono-gf` | GoFrame + React + nginx + PostgreSQL 的全栈 mono-repo 骨架 |
+| `std-a-lang` | `a_{语言}` 命名空间骨架（sdk / proj / res / doc 四象限），可一次铺多个语言 |
+| `js-controller` | 给已有项目补的本地启动编排：`node main.js` 起 mvn server → JS 探活 → 跑 client → 一轮一目录归档；产物落在 `<项目>/.tool/js-controller`，零依赖 |
+
+`js-controller` 是「工具层」，不是完整项目骨架——它专门兜住企业内网里 agent
+进程管理能力不可用的场景。它只有一个顶层目录 `.tool/js-controller`，属于 overlay
+模板：**直接在现有项目根生成**，不要求空目录，也不会动项目里别的文件。
+
+```bash
+cd ../my-app
+nx-nx template create js-controller
+cd .tool/js-controller && node scripts/init.js && node main.js --list && node main.js
+```
+
+若 `.tool/js-controller` 已存在同名文件，生成器会整体拒绝而不是覆盖；更新请先删掉该子目录。
+
 ## 命令
 
 | 命令 | 说明 |

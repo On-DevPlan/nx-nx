@@ -56,6 +56,9 @@ export interface TemplateMeta {
    * 'siblings' = 多个兄弟工作区平级落在父目录里，必须用 --dir 指定父目录，
    *              service 不会从 vars.name 倒推 targetDir。
    *              由模板的「列表变量」（如 a_{{lang}}/{...}）配合引擎原生展开。
+   * 'overlay'  = 往现有项目里补一个子模块（通常模板只有一个顶层目录，如 .tool/）。
+   *              targetDir 默认 cwd，允许目标目录非空，但绝不允许覆盖已存在的文件。
+   * 未声明时由 detectOutputMode 按「files/ 是否只有一个顶层目录」推断。
    * 模板作者的语义标记——面板、CLI 按它决定要不要强制要求 --dir。
    */
   outputMode?: string;
@@ -80,6 +83,36 @@ export interface TemplateList {
 }
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * 模板的输出模式。
+ *
+ * - `overlay` 是唯一的例外：只允许「`files/` 顶层恰好一个目录、没有别的顶层文件」。
+ *   这是为了避免目录污染——只有这种形状才保证产物是现有项目里的一个子模块
+ *   （如 `.tool/js-controller`），不会把一堆文件散进项目根。
+ * - 显式声明 overlay 但形状不符 → 模板作者错误（specError），不静默降级。
+ * - 其余模板：显式 `outputMode` 优先（如 siblings）；未声明则为普通单工作区
+ *   （single，要求目标目录为空）。
+ */
+export async function detectOutputMode(meta: TemplateMeta, templateDir: AbsolutePath): Promise<string> {
+  let singleTopDir = false;
+  try {
+    const entries = await fsp.readdir(join(templateDir, 'files'), { withFileTypes: true });
+    const visible = entries.filter((e) => e.name !== '.git' && e.name !== 'node_modules');
+    singleTopDir = visible.length === 1 && visible[0]!.isDirectory();
+  } catch {
+    // files/ 不存在会在 generate 阶段给出更准确的错误
+  }
+
+  if (meta.outputMode === 'overlay' && !singleTopDir) {
+    throw specError(
+      `模板 ${meta.id} 声明了 outputMode="overlay"，但 files/ 顶层不是「恰好一个目录」——` +
+        'overlay 只允许往现有项目里补一个子模块，形状不符会污染项目根，请改回普通模板或调整目录结构。',
+    );
+  }
+  if (meta.outputMode) return meta.outputMode;
+  return singleTopDir ? 'overlay' : 'single';
+}
 
 // 模板目录定位：编译前后位置不同（src/core 与 dist/core 都在根下两级），
 // 且要能在任意 cwd 下被调用。多候选，第一个存在的胜出。

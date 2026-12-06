@@ -1,0 +1,17 @@
+{
+  "name": "js-controller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "本地启动控制器：server 启动 + JS 探活 + client 业务请求 + 一轮一目录日志归档",
+  "engines": {
+    "node": ">=18.2"
+  },
+  "scripts": {
+    "start": "node main.js",
+    "list": "node main.js --list",
+    "stop": "node main.js --stop",
+    "init": "node scripts/init.js",
+    "check": "node scripts/init.js --check"
+  }
+}

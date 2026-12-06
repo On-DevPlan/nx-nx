@@ -1,0 +1,17 @@
+{
+  "id": "js-controller",
+  "name": "js-controller 启动控制器",
+  "description": "一个 node main.js 收掉整条本地启动链：mvn 子进程起 server、JS 探活阻塞、探活成功后按配置跑 client 业务请求、每个请求自动落日志、一轮一目录归档。client 支持版本与自动登记，只有 config 里的 1/0 需要手改。产物落在 <目录>/.tool/js-controller，适合 agent 能力弱的企业内网项目。",
+  "logo": false,
+  "outputMode": "overlay",
+  "nextSteps": [
+    "cd .tool/js-controller",
+    "node scripts/init.js --check     # 幂等检查目录 / 配置 / client 登记",
+    "node main.js --list              # 看自动发现的 server 版本、client 版本与开关",
+    "编辑 config/env.js 与 config/clients.js：1 = 启动，0 = 跳过",
+    "node main.js                     # 起 server → 探活 → 跑 client → 归档到 runs/latest",
+    "node main.js --no-refresh        # 复用已在跑的 server，只跑本轮 client",
+    "node main.js --stop              # 按端口关掉 server"
+  ],
+  "options": []
+}
