@@ -137,28 +137,40 @@ function renderHeaders(headers = {}) {
   return lines;
 }
 
-function bodyLines(text, limit) {
-  if (text === null || text === undefined || text === '') return [];
-  let out = String(text);
+function prettyJsonText(text) {
+  const parsed = safeJson(text);
+  return parsed !== undefined && parsed !== null && typeof parsed === 'object'
+    ? JSON.stringify(parsed, null, 2)
+    : String(text);
+}
+
+function formatBody(text, limit, prettyJson) {
+  if (text === null || text === undefined || text === '') return { lines: [], formatted: false };
+  const raw = String(text);
+  let out = prettyJson ? prettyJsonText(raw) : raw;
+  const formatted = out !== raw;
   if (limit > 0 && out.length > limit) {
     out = `${out.slice(0, limit)}\n…（已截断，原长 ${String(text).length} 字符；改 REQUEST_LOG_BODY_LIMIT 可放开）`;
   }
-  return out.split('\n');
+  return { lines: out.split('\n'), formatted };
 }
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-function toCurl({ method, url, headers, body }) {
-  const parts = [`curl -X ${method}`, shellQuote(url)];
+function toCurlLines({ method, url, headers, body }) {
+  const parts = [`curl -X ${method} ${shellQuote(url)}`];
   for (const [name, value] of Object.entries(headers)) {
     if (value === undefined) continue;
+    // 不写 content-length：body 可能已经 pretty，长度由 curl 自己算。
+    if (name.toLowerCase() === 'content-length') continue;
     const text = Array.isArray(value) ? value.join(', ') : String(value);
     parts.push(`-H ${shellQuote(`${name}: ${text}`)}`);
   }
   if (body !== null && body !== undefined) parts.push(`--data-raw ${shellQuote(body)}`);
-  return parts.join(' ');
+  // 多行 + 反斜杠续行：截图不会出现一条横向拉不完的 curl。
+  return parts.join(' \\\n  ').split('\n');
 }
 
 function buildJsonRecord({
@@ -246,13 +258,21 @@ function renderExchange(options) {
   if (responseId) lines.push(`# response id: ${responseId}`);
   if (label) lines.push(`# label: ${label}`);
   lines.push(`# started: ${startedAt.toISOString()}`);
-  lines.push(`# curl: ${toCurl({ method, url, headers: requestHeaders, body: requestBody })}`);
+  lines.push('# curl（可直接复制以下命令）:');
+  const curlBody =
+    requestBody === null || requestBody === undefined
+      ? requestBody
+      : flags.prettyJson
+        ? prettyJsonText(requestBody)
+        : requestBody;
+  lines.push(...toCurlLines({ method, url, headers: requestHeaders, body: curlBody }));
   lines.push('----- REQUEST -----');
   lines.push(`${method} ${fullPath} HTTP/1.1`);
   lines.push(...renderHeaders(requestHeaders));
   lines.push('');
   if (requestBody !== null && requestBody !== undefined && requestBody !== '') {
-    lines.push(...bodyLines(requestBody, bodyLimit));
+    const view = formatBody(requestBody, bodyLimit, flags.prettyJson);
+    lines.push(...view.lines);
     if (flags.escapeNewlines && /[\r\n]/.test(clip(requestBody, bodyLimit))) {
       lines.push(`# request body (escaped): ${escapeNewlines(clip(requestBody, bodyLimit))}`);
     }
@@ -263,14 +283,10 @@ function renderExchange(options) {
     lines.push(...renderHeaders(response.headers));
     lines.push('');
     if (response.text) {
-      lines.push(...bodyLines(response.text, bodyLimit));
+      const view = formatBody(response.text, bodyLimit, flags.prettyJson);
+      lines.push(...view.lines);
       if (flags.escapeNewlines && /[\r\n]/.test(clip(response.text, bodyLimit))) {
         lines.push(`# response body (escaped): ${escapeNewlines(clip(response.text, bodyLimit))}`);
-      }
-      const parsed = safeJson(response.text);
-      if (flags.prettyJson && parsed !== undefined) {
-        lines.push('# response json:');
-        lines.push(JSON.stringify(parsed, null, 2));
       }
     }
   } else {
@@ -495,9 +511,9 @@ export function createHttp({ env, logger, context = {} }) {
     protocol: env.PROTOCOL || 'http',
     logStyle: env.REQUEST_LOG || 'structured',
     bodyLimit: Math.max(0, Number(env.REQUEST_LOG_BODY_LIMIT) || 0),
-    logJson: env.REQUEST_LOG_JSON !== false,
+    logJson: env.REQUEST_LOG_JSON === true,
     prettyJson: env.REQUEST_LOG_PRETTY_JSON !== false,
-    escapeNewlines: env.REQUEST_LOG_ESCAPE_NEWLINES !== false,
+    escapeNewlines: env.REQUEST_LOG_ESCAPE_NEWLINES === true,
     context,
   };
   const call = (opts) => request({ ...base, ...opts, logger });

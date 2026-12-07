@@ -6,10 +6,10 @@
 //   3. 子进程启动 server，stdout/stderr 重定向到本轮 server.log
 //   4. JS 探活阻塞，直到服务活过来
 //   5. 按 config 的 1/0 顺序执行 client（每个请求都经 shared/http 自动写日志）
-//   6. 本轮目录 copy 成 runs/latest，旧的轮次留在 runs/<时间戳>
+//   6. runs/latest 是当前运行轮（实时写入）；完成后复制到 runs/<时间戳> 归档
 //
 // 用法见 `node main.js --help`。
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { env } from './config/env.js';
@@ -21,13 +21,15 @@ import {
   resolveServer,
   resolveClient,
   syncClientsConfig,
-  createRoundDir,
+  newRunId,
+  findOriginRound,
+  prepareLiveLatest,
+  resetLiveForReuse,
   snapshotScripts,
-  archiveForeignLatest,
-  publishLatest,
+  archiveLatest,
+  syncOriginServerLog,
   pruneRounds,
-  roundName,
-  createHttp,
+  runClients,
   killByPort,
   killSpawned,
   spawnServer,
@@ -71,7 +73,7 @@ const HELP = `js-controller —— 一个 node main.js 管完整条启动链
   clients/<名字>/latest.js    当前版本；同目录下的 v1.js / v2.js 是历史版本
   server/latest.js            server 启动脚本（默认 mvn spring-boot:run）
   runs/<时间戳>/              每一轮的脚本快照 + server.log + clients.log + logs/
-  runs/latest/                最新一轮的副本（脚本 + 最新日志）
+  runs/latest/                当前运行轮（实时写入）
 `;
 
 function parseArgs(argv) {
@@ -148,24 +150,6 @@ async function loadServerSpec(file) {
   };
 }
 
-function findOriginRound(pid) {
-  if (!pid || !existsSync(RUNS_ROOT)) return null;
-  const names = readdirSync(RUNS_ROOT, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && e.name !== 'latest')
-    .map((e) => e.name);
-  for (const name of names) {
-    const file = join(RUNS_ROOT, name, 'summary.json');
-    if (!existsSync(file)) continue;
-    try {
-      const s = JSON.parse(readFileSync(file, 'utf8'));
-      if (Number(s.serverPid) === Number(pid) && s.spawned) return name;
-    } catch {
-      // 坏 summary 不阻止找回其它轮次
-    }
-  }
-  return null;
-}
-
 function printList({ server, keys, config }) {
   const lines = [`server  latest=${server.latest ? 'yes' : 'no'}  versions: ${server.versions.join(', ') || '(无)'}`];
   lines.push('clients:');
@@ -229,54 +213,6 @@ async function stopCommand(args, logger) {
   return result.busy ? 1 : 0;
 }
 
-async function runClients({ plan, logger, roundDir, serverInfo, clientEnv }) {
-  const results = [];
-  for (const client of plan) {
-    const label = client.version === 'latest' ? client.name : `${client.name}@${client.version}`;
-    // 每个 client 一条独立日志，同时双写主控的 clients.log：
-    // 按 client 看细节，按时间线看整轮，各取所需。
-    const cLogger = createLogger({
-      file: join(roundDir, 'logs', `${label.replace(/[^A-Za-z0-9._@-]/g, '_')}.log`),
-      alsoFile: logger.file,
-      scope: `client:${label}`,
-      level: logger.level,
-      mirror: logger.mirror,
-    });
-    cLogger.info(`开始 ${label}`);
-    const started = Date.now();
-    try {
-      const mod = await import(`${pathToFileURL(client.file).href}?t=${Date.now()}`);
-      const fn = mod.default || mod.run;
-      if (typeof fn !== 'function') throw new Error('client 需要默认导出 async function run(ctx)');
-      const value = await fn({
-        env: clientEnv,
-        root: HERE,
-        logger: cLogger,
-        http: createHttp({
-          env: clientEnv,
-          logger: cLogger,
-          context: {
-            client: { name: client.name, version: client.version },
-            round: roundName(roundDir),
-            serverPid: serverInfo.pid,
-          },
-        }),
-        server: serverInfo,
-        client,
-      });
-      const ms = Date.now() - started;
-      results.push({ name: client.name, version: client.version, ok: true, ms, status: value?.status ?? null });
-      cLogger.info(`完成 ${client.name} (${client.version}) ${ms}ms`);
-    } catch (err) {
-      const ms = Date.now() - started;
-      results.push({ name: client.name, version: client.version, ok: false, ms, error: err.message });
-      cLogger.error(`失败 ${client.name} (${client.version}) ${ms}ms: ${err.message}`);
-      if (!env.CONTINUE_ON_CLIENT_ERROR) break;
-    }
-  }
-  return results;
-}
-
 function writeSummary(roundDir, summary) {
   writeFileSync(join(roundDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
 }
@@ -300,21 +236,13 @@ async function runCommand(args) {
   const plan = buildPlan({ ...cfg, only: args.only });
   const refresh = args.refresh ?? env.REFRESH;
 
-  archiveForeignLatest({ latestDir: LATEST_DIR, roundsRoot: RUNS_ROOT, logger: consoleLogger });
-  const roundDir = createRoundDir(RUNS_ROOT, consoleLogger);
-  snapshotScripts({ roundDir, serverFile, clients: plan });
-
-  const logger = createLogger({
-    file: join(roundDir, 'clients.log'),
-    scope: 'main',
-    level: env.VERBOSE ? 'debug' : 'info',
-    mirror: !args.json,
-  });
-  logger.info(`round=${roundName(roundDir)} refresh=${refresh} server=${spec.command} ${spec.args.join(' ')}`);
-  logger.info(`server 版本: ${args.serverVersion}；client: ${plan.length ? plan.map((c) => `${c.name}@${c.version}`).join(', ') : '(无)'}`);
-
+  const runId = newRunId(RUNS_ROOT);
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
+  let logger = consoleLogger;
+  let liveReady = false;
+  let reuseDetail = '';
+  let reuseOriginLog = '';
   let reused = false;
   let spawned = false;
   let serverPid = null;
@@ -325,17 +253,22 @@ async function runCommand(args) {
   let originRound = null;
 
   try {
+    // 1) 先决定复用还是新起（此时不动 runs/latest）
     if (!refresh) {
       const probe = await probeOnce({ host: env.HOST, port: spec.port, path: spec.probePath, timeoutMs: 2000 });
       if (probe.alive) {
         reused = true;
+        reuseDetail = probe.detail;
         const info = readServerInfo(RUNTIME_DIR);
         // 端口反查失败（缺 lsof/ss 或权限不足）时，用上一次写下的 pid 兜底；
         // 否则复用轮的 serverPid 会变 null，出生轮保护与 summary 都失真。
         serverPid = pidsOnPort(spec.port)[0] ?? info?.pid ?? null;
         // 复用时要记住「这个 server 的完整日志在哪一轮」——prune 必须保护它。
-        originRound = info && Number(info.pid) === Number(serverPid) ? info.round : null;
-        if (!originRound) originRound = findOriginRound(serverPid);
+        originRound =
+          info && Number(info.pid) === Number(serverPid) && info.round && existsSync(join(RUNS_ROOT, info.round))
+            ? info.round
+            : null;
+        if (!originRound) originRound = findOriginRound({ runsRoot: RUNS_ROOT, pid: serverPid });
         writeServerInfo(RUNTIME_DIR, {
           pid: serverPid,
           port: spec.port,
@@ -343,35 +276,59 @@ async function runCommand(args) {
           reused: true,
           updatedAt: new Date().toISOString(),
         });
-        const originLog = originRound ? `runs/${originRound}/server.log` : '(未找到原始轮次)';
-        writeFileSync(
-          join(roundDir, 'server.log'),
-          `[js-controller] 复用已在运行的 server（pid=${serverPid ?? '未知'}，${probe.detail}）。\n` +
-            `它的完整日志在: ${originLog}\n本轮 server.log 只保留这条说明。\n`,
-          'utf8',
-        );
-        logger.info(`复用已运行 server（pid=${serverPid ?? '未知'}），原始日志: ${originLog}`);
+        consoleLogger.info(`复用已运行 server（pid=${serverPid ?? '未知'}）`);
       } else {
-        logger.info(`--no-refresh 但探活失败（${probe.detail}），改为启动新 server`);
+        consoleLogger.info(`--no-refresh 但探活失败（${probe.detail}），改为启动新 server`);
       }
     }
 
-    if (!reused) {
-      if (refresh) {
-        const killed = await killByPort({ port: spec.port, logger, timeoutMs: env.STOP_TIMEOUT_MS });
-        if (killed.busy) {
-          throw new Error(
-            `端口 ${spec.port} 未释放（${killed.reason || 'still-busy'}），refresh 中止：` +
-              '拒绝在旧 server 仍在运行时启动新的（否则探活会命中旧服务）。',
-          );
-        }
+    // 2) refresh 先杀旧 server：它的 stdout 正写在 runs/latest/server.log，
+    //    先杀才能安全地归档/清空 latest（Windows 上打开中的文件不能 rename）。
+    if (!reused && refresh) {
+      const killed = await killByPort({ port: spec.port, logger: consoleLogger, timeoutMs: env.STOP_TIMEOUT_MS });
+      if (killed.busy) {
+        throw new Error(
+          `端口 ${spec.port} 未释放（${killed.reason || 'still-busy'}），refresh 中止：` +
+            '拒绝在旧 server 仍在运行时启动新的（否则探活会命中旧服务）。',
+        );
       }
-      writeFileSync(join(roundDir, 'server.log'), `[js-controller] ${new Date().toISOString()} 启动 server\n`, 'utf8');
-      child = spawnServer({ spec, logFile: join(roundDir, 'server.log'), logger });
+    }
+
+    // 3) latest = 当前运行轮：新起时清空/归档上一轮；复用时保留 server.log 实时追加。
+    if (reused) {
+      resetLiveForReuse({ latestDir: LATEST_DIR, logger: consoleLogger });
+      reuseOriginLog = originRound ? `runs/${originRound}/server.log` : '(未找到原始轮次)';
+      appendFileSync(
+        join(LATEST_DIR, 'server.log'),
+        `[js-controller] ${new Date().toISOString()} 复用已在运行的 server（pid=${serverPid ?? '未知'}，${reuseDetail}）。\n` +
+          `它的完整日志在: ${reuseOriginLog}\n`,
+        'utf8',
+      );
+    } else {
+      prepareLiveLatest({ latestDir: LATEST_DIR, runsRoot: RUNS_ROOT, logger: consoleLogger });
+    }
+    liveReady = true;
+
+    // 4) 脚本快照 + 本轮 client 日志（实时写入 runs/latest）
+    snapshotScripts({ roundDir: LATEST_DIR, serverFile, clients: plan });
+    logger = createLogger({
+      file: join(LATEST_DIR, 'clients.log'),
+      scope: 'main',
+      level: env.VERBOSE ? 'debug' : 'info',
+      mirror: !args.json,
+    });
+    logger.info(`round=${runId} refresh=${refresh} server=${spec.command} ${spec.args.join(' ')}`);
+    logger.info(`server 版本: ${args.serverVersion}；client: ${plan.length ? plan.map((c) => `${c.name}@${c.version}`).join(', ') : '(无)'}`);
+    if (reused) logger.info(`复用已运行 server（pid=${serverPid ?? '未知'}），原始日志: ${reuseOriginLog}`);
+
+    // 5) 起 server（日志直接写 runs/latest/server.log）
+    if (!reused) {
+      writeFileSync(join(LATEST_DIR, 'server.log'), `[js-controller] ${new Date().toISOString()} 启动 server\n`, 'utf8');
+      child = spawnServer({ spec, logFile: join(LATEST_DIR, 'server.log'), logger });
       spawned = true;
       childPid = child.pid ?? null;
       serverPid = childPid;
-      originRound = roundName(roundDir);
+      originRound = runId;
       if (serverPid) {
         writePidFile(RUNTIME_DIR, serverPid);
         writeServerInfo(RUNTIME_DIR, {
@@ -393,6 +350,20 @@ async function runCommand(args) {
         logger.error(`server 启动失败: ${err.message}`);
       });
     }
+
+    // 6) 运行中就写一份 summary，latest 随时可看当前轮状态
+    writeSummary(LATEST_DIR, {
+      tool: 'js-controller',
+      status: 'running',
+      round: runId,
+      startedAt,
+      refresh,
+      reused,
+      spawned,
+      serverPid,
+      serverVersion: args.serverVersion,
+      serverOriginRound: originRound,
+    });
 
     startup = await waitForAlive({
       host: env.HOST,
@@ -437,14 +408,17 @@ async function runCommand(args) {
     const results = await runClients({
       plan,
       logger,
-      roundDir,
+      liveDir: LATEST_DIR,
+      runId,
       clientEnv,
+      root: HERE,
       serverInfo: { pid: serverPid, reused, spawned, spec },
     });
 
     const summary = {
       tool: 'js-controller',
-      round: roundName(roundDir),
+      status: 'ok',
+      round: runId,
       ok: results.every((r) => r.ok),
       startedAt,
       finishedAt: new Date().toISOString(),
@@ -461,26 +435,30 @@ async function runCommand(args) {
       startup,
       clients: results,
     };
-    writeSummary(roundDir, summary);
-    publishLatest({ roundDir, latestDir: LATEST_DIR, logger });
+    if (!summary.ok) summary.status = 'failed';
+    writeSummary(LATEST_DIR, summary);
+    archiveLatest({ latestDir: LATEST_DIR, runsRoot: RUNS_ROOT, runId, logger });
+    syncOriginServerLog({ latestDir: LATEST_DIR, runsRoot: RUNS_ROOT, reused, originRound, runId, logger });
     pruneRounds({
       roundsRoot: RUNS_ROOT,
       keep: env.ARCHIVE_RUNS,
       // 被复用的 server 的出生轮必须留：那份 server.log 是它唯一的完整日志。
-      protect: [roundName(roundDir), originRound],
+      protect: [runId, originRound],
       logger,
     });
 
     if (args.json) process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
     else {
       logger.info(`完成：${results.filter((r) => r.ok).length}/${results.length} 个 client 成功`);
-      logger.info(`最新日志: ${join(LATEST_DIR, 'clients.log')}`);
+      logger.info(`当前轮日志: ${join(LATEST_DIR, 'clients.log')}`);
+      logger.info(`本轮归档: ${join(RUNS_ROOT, runId)}`);
     }
     return summary.ok ? 0 : 1;
   } catch (err) {
     const summary = {
       tool: 'js-controller',
-      round: roundName(roundDir),
+      status: 'failed',
+      round: runId,
       ok: false,
       error: err.message,
       startedAt,
@@ -491,9 +469,9 @@ async function runCommand(args) {
       spawned,
       serverPid,
       serverVersion: args.serverVersion,
+      serverOriginRound: originRound,
       startup,
     };
-    writeSummary(roundDir, summary);
     logger.error(`本轮失败: ${err.message}`);
     if (spawned) {
       logger.warn('清理本轮启动的 server（先按端口，兜底按 PID）');
@@ -504,7 +482,18 @@ async function runCommand(args) {
       clearPidFile(RUNTIME_DIR);
       clearServerInfo(RUNTIME_DIR);
     }
-    publishLatest({ roundDir, latestDir: LATEST_DIR, logger });
+    // 只有已经准备好 latest（属于本轮）时才写失败 summary / 归档；
+    // 若在 prepare 前就失败（比如 refresh 杀不掉旧进程），不能覆盖上一轮。
+    if (liveReady) {
+      try {
+        writeSummary(LATEST_DIR, summary);
+        archiveLatest({ latestDir: LATEST_DIR, runsRoot: RUNS_ROOT, runId, logger });
+        syncOriginServerLog({ latestDir: LATEST_DIR, runsRoot: RUNS_ROOT, reused, originRound, runId, logger });
+        pruneRounds({ roundsRoot: RUNS_ROOT, keep: env.ARCHIVE_RUNS, protect: [runId, originRound], logger });
+      } catch (archiveErr) {
+        logger.warn(`失败轮归档出错: ${archiveErr.message}`);
+      }
+    }
     if (args.json) process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
     return 1;
   }

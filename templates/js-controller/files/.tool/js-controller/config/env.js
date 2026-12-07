@@ -55,12 +55,12 @@ export const env = {
   REQUEST_LOG: process.env.JSC_REQUEST_LOG || 'structured',
   // 请求/响应 body 落日志的字符上限；0 = 不截断
   REQUEST_LOG_BODY_LIMIT: Math.max(0, Number(process.env.JSC_REQUEST_LOG_BODY_LIMIT) || 0),
-  // 是否额外写一行完整 JSON 记录（含 id / request / response）
-  REQUEST_LOG_JSON: process.env.JSC_REQUEST_LOG_JSON !== '0',
-  // 是否在响应块里额外 pretty 展示解析后的 JSON
+  // 是否额外写一行完整 JSON 记录（含 id / request / response）；默认关闭
+  REQUEST_LOG_JSON: process.env.JSC_REQUEST_LOG_JSON === '1',
+  // 是否把 JSON body 递归 pretty（每个字段一行）；默认开启
   REQUEST_LOG_PRETTY_JSON: process.env.JSC_REQUEST_LOG_PRETTY_JSON !== '0',
-  // 是否额外输出一行把真实换行转成 \n 的 body（方便贴 IM）
-  REQUEST_LOG_ESCAPE_NEWLINES: process.env.JSC_REQUEST_LOG_ESCAPE_NEWLINES !== '0',
+  // 是否额外输出一行把真实换行转成 \n 的 body（方便贴 IM）；默认关闭
+  REQUEST_LOG_ESCAPE_NEWLINES: process.env.JSC_REQUEST_LOG_ESCAPE_NEWLINES === '1',
 
   // ---- 控制器 ----
   REFRESH: process.env.JSC_REFRESH !== '0', // 默认 true：只有重起才能拿到本轮完整 server 日志
@@ -68,3 +68,36 @@ export const env = {
   CONTINUE_ON_CLIENT_ERROR: process.env.JSC_CONTINUE_ON_CLIENT_ERROR !== '0',
   VERBOSE: process.env.JSC_VERBOSE === '1',
 };
+
+// ============================================================================
+// 内置变量说明与开关效果（需要时看这一节；改上面的值即可）
+// ----------------------------------------------------------------------------
+// HOST / PORT                server 监听地址；探活、按端口关闭、client 请求都用它
+// PROBE_PATH                 探活路径；2xx/3xx 视为 server 已启动
+// PROBE_INTERVAL_MS          探活重试间隔；越小越快发现，但日志更密
+// STARTUP_TIMEOUT_MS         等 server 起来的上限；超时本轮失败
+// STOP_TIMEOUT_MS            杀进程后等端口释放的上限
+// SERVER_CMD/ARGS/CWD        空 = 用 server/latest.js；设置后覆盖默认 mvn 命令
+// BASE_PATH                  client 请求公共前缀
+// REQUEST_TIMEOUT_MS         单次请求超时
+//
+// REQUEST_LOG                'structured'（默认）：完整 HTTP 请求/响应块 + url/template/
+//                            params/query/curl + JSON 记录
+//                            'line'：只打 → / ← 单行摘要
+// REQUEST_LOG_BODY_LIMIT     0 = body 全量落日志；>0 = 截断到这个字符数
+// REQUEST_LOG_JSON           true = 额外写一行 # JSON: {...}（机器可读，含 id/request/response）
+//                            false（默认）= 不写；只保留人看的 HTTP 块
+// REQUEST_LOG_PRETTY_JSON    true（默认）= JSON body 递归展开，每个字段一行
+//                            false = 保持服务端/请求原始 body 形态
+// REQUEST_LOG_ESCAPE_NEWLINES true = body 有换行时额外输出 # ... body (escaped)
+//                            false（默认）= 不输出；原始 HTTP 块始终保留
+//
+// REFRESH                    true = 每轮按端口重起 server（拿到本轮完整 server 日志）
+//                            false = 探活通过就复用已有 server
+// ARCHIVE_RUNS               runs/ 保留最近多少轮归档（latest 不参与）
+// CONTINUE_ON_CLIENT_ERROR   false = 某个 client 失败就停止后面的 client
+// VERBOSE                    true = debug 日志与错误栈
+//
+// 所有项都能用 JSC_ 前缀临时覆盖，不必改文件，例如：
+//   JSC_REQUEST_LOG=line JSC_REQUEST_LOG_JSON=0 node main.js
+// ============================================================================

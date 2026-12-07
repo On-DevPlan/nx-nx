@@ -9,7 +9,7 @@
     "node scripts/init.js --check     # 幂等检查目录 / 配置 / client 登记",
     "node main.js --list              # 看自动发现的 server 版本、client 版本与开关",
     "编辑 config/env.js 与 config/clients.js：1 = 启动，0 = 跳过",
-    "node main.js                     # 起 server → 探活 → 跑 client → 归档到 runs/latest",
+    "node main.js                     # 起 server → 探活 → 跑 client（实时写 runs/latest，完成后归档）",
     "node main.js --no-refresh        # 复用已在跑的 server，只跑本轮 client",
     "node main.js --stop              # 按端口关掉 server"
   ],

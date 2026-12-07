@@ -1,3 +1,20 @@
+## [0.22.1] - 2026-12-07
+
+### 修复 js-controller：runs/latest 改为「当前运行轮实时目录」
+
+- 之前 latest 是完成后才生成的副本，运行中只能去猜 `runs/<时间戳>/`。现在
+  `runs/latest` 在运行中实时写入（server.log / clients.log / logs/ / summary），
+  结束后整目录复制到 `runs/<时间戳>/` 归档，latest 继续保留。
+- `--refresh` 先杀旧 server 再归档/清空 latest（Windows 打开中的日志不能 rename）；
+  `--no-refresh` 保留 server.log 实时追加，并把最新 server.log 同步回出生轮。
+- 运行中写一份 `status: "running"` 的 summary，结束改成 ok/failed；失败轮也会归档。
+- 这样 `tail -f runs/latest/clients.log` 直接看当前轮，不用猜时间戳目录。
+- `config/env.js` 末尾集中列出所有内置变量与开关效果，方便人工阅读。
+- JSON body 改为**递归 pretty**：请求体和响应体都按标准 JSON 展开，每一层每个字段
+  一行，不再只展开第一层；默认不再输出任何一行 JSON（`# JSON:` 与 escaped body 行
+  默认关闭，需要时再开）。`# curl` 改成多行续行、body 同样 pretty，截图不需要横向拖。
+- 测试：新增「运行中 runs/latest 实时可看」；js-controller 23 项测试全绿。
+
 ## [0.22.0] - 2026-12-07
 
 ### js-controller：完整结构化请求日志

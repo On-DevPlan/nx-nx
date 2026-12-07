@@ -36,11 +36,14 @@ export {
 } from './registry.js';
 export {
   roundStamp,
-  createRoundDir,
+  newRunId,
+  findOriginRound,
+  prepareLiveLatest,
+  resetLiveForReuse,
   snapshotScripts,
-  archiveForeignLatest,
-  publishLatest,
+  archiveLatest,
+  syncOriginServerLog,
   pruneRounds,
-  roundName,
 } from './rounds.js';
+export { runClients } from './clients-runner.js';
 export { syncClientsConfig, readClientsConfig, renderClientsConfig, DEFAULT_CONFIG } from './config-sync.js';

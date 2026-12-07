@@ -64,7 +64,13 @@ const started = Date.now();
 const srv = http.createServer((req, res) => {
   process.stdout.write('HIT ' + req.method + ' ' + req.url + '\\n');
   res.writeHead(200, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ ok: true, pid: process.pid, url: req.url, uptimeMs: Date.now() - started }));
+  res.end(JSON.stringify({
+    ok: true,
+    pid: process.pid,
+    url: req.url,
+    uptimeMs: Date.now() - started,
+    data: { status: 'ok', nested: { a: 1, b: [1, 2] } },
+  }));
 });
 srv.listen(port, '127.0.0.1', () => process.stdout.write('FAKE_LISTENING ' + port + ' pid=' + process.pid + '\\n'));
 `,
@@ -187,9 +193,13 @@ test('js-controller：生成 → 起 server → 探活 → client → 归档 →
       assert.match(healthLog, new RegExp(`Host: 127\\.0\\.0\\.1:${port}`));
       assert.match(healthLog, /x-request-id: req-001/);
       assert.match(healthLog, /HTTP\/1\.1 200 OK/);
-      assert.match(healthLog, /# response json:/);
-      assert.match(healthLog, /# curl: curl -X GET/);
-      assert.match(healthLog, /# JSON: \{/);
+      assert.match(healthLog, /"nested": \{/);
+      assert.match(healthLog, /"a": 1/);
+      assert.match(healthLog, /"b": \[/);
+      assert.doesNotMatch(healthLog, /# response json:/, '不再额外输出重复的 JSON 块');
+      assert.doesNotMatch(healthLog, /^# JSON:/m, '默认不输出一行 JSON 记录');
+      assert.doesNotMatch(healthLog, /^# response body \(escaped\):/m, '默认不做换行转义行');
+      assert.match(healthLog, /curl -X GET/);
       const clientsLog = readFileSync(join(latest, 'clients.log'), 'utf8');
       assert.match(clientsLog, /GET \/health HTTP\/1\.1/);
       assert.match(clientsLog, /# client: health@latest/);
@@ -229,8 +239,29 @@ test('js-controller：生成 → 起 server → 探活 → client → 归档 →
       assert.match(log, /# params: \{"id":7\}/);
       assert.match(log, /# query: \{"tag":"x"\}/);
       assert.match(log, new RegExp(`# url: http://127\\.0\\.0\\.1:${port}/orders/7\\?tag=x`));
-      assert.match(log, /# curl: curl -X GET/);
-      assert.match(log, /"response":\{"requestId":null,"status":200/);
+      assert.match(log, /curl -X GET/);
+      assert.doesNotMatch(log, /^# JSON:/m);
+    });
+
+    await t.test('请求体 JSON 也递归 pretty（每个字段一行）', async () => {
+      mkdirSync(join(CTRL, 'clients', 'post-probe'), { recursive: true });
+      writeFileSync(
+        join(CTRL, 'clients', 'post-probe', 'latest.js'),
+        'export default async function run(ctx) {\n' +
+          "  return ctx.http.post('/echo', { order: { id: 7, items: [1, 2] } }, { label: 'post' });\n" +
+          '}\n',
+        'utf8',
+      );
+      const r = await runMain(['--client', 'post-probe', '--no-refresh', '--json']);
+      assert.equal(r.code, 0, r.stderr + r.stdout);
+      const log = readFileSync(join(CTRL, 'runs', 'latest', 'logs', 'post-probe.log'), 'utf8');
+      assert.match(log, /POST \/echo HTTP\/1\.1/);
+      assert.match(log, /"order": \{/);
+      assert.match(log, /"items": \[/);
+      assert.match(log, /"id": 7/);
+      assert.match(log, /curl -X POST/);
+      assert.match(log, /--data-raw '\{\n/, 'curl 的 body 也是多行 pretty');
+      assert.doesNotMatch(log, /^# JSON:/m, '默认不输出一行 JSON 记录');
     });
 
     await t.test('REQUEST_LOG=line 退回单行摘要', async () => {
@@ -242,6 +273,31 @@ test('js-controller：生成 → 起 server → 探活 → client → 归档 →
       assert.match(log, /→ GET \/health/);
       assert.match(log, /← 200 GET \/health/);
       assert.doesNotMatch(log, /HTTP\/1\.1/);
+    });
+
+    await t.test('运行中 runs/latest 实时可看（不必等归档）', async () => {
+      mkdirSync(join(CTRL, 'clients', 'slow-probe'), { recursive: true });
+      writeFileSync(
+        join(CTRL, 'clients', 'slow-probe', 'latest.js'),
+        'export default async function run(ctx) {\n' +
+          '  await new Promise((r) => setTimeout(r, 1200));\n' +
+          "  return ctx.http.get('/health', { label: 'slow' });\n" +
+          '}\n',
+        'utf8',
+      );
+
+      const running = runMain(['--client', 'slow-probe', '--no-refresh', '--json']);
+      await new Promise((r) => setTimeout(r, 500));
+      const liveLog = join(CTRL, 'runs', 'latest', 'logs', 'slow-probe.log');
+      assert.ok(existsSync(liveLog), '运行中 latest/logs 应已存在');
+      assert.match(readFileSync(liveLog, 'utf8'), /开始 slow-probe/);
+      assert.equal(readJson(join(CTRL, 'runs', 'latest', 'summary.json')).status, 'running');
+
+      const r = await running;
+      assert.equal(r.code, 0, r.stderr + r.stdout);
+      const finalSummary = readJson(join(CTRL, 'runs', 'latest', 'summary.json'));
+      assert.equal(finalSummary.status, 'ok');
+      assert.ok(existsSync(join(CTRL, 'runs', finalSummary.round, 'summary.json')), '完成后应复制到 runs/<时间戳>');
     });
 
     await t.test('--no-refresh 复用同一 PID，不重起', async () => {

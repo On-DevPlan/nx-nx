@@ -9,7 +9,8 @@
   `scripts/` 只是维护工具，不允许再出现第二个启动器。
 - **源码与结果分家**：
   - `clients/<名字>/<版本>.js`、`server/<版本>.js` 是源码；
-  - `runs/<时间戳>/`、`runs/latest/` 是每轮产物（脚本快照 + 日志 + summary），
+  - `runs/latest/` 是**当前运行轮**，实时写入（脚本快照 + 日志 + summary）；
+    一轮结束后整目录复制到 `runs/<时间戳>/` 归档，latest 继续保留最新一轮。
     源码目录里永远不出现运行日志。
 - **server 是一棵子进程**：`main.js` 用子进程起 server，stdout/stderr 重定向到本轮
   `server.log`；主控退出后 server 继续存活，下一轮可复用。Windows 的 `mvn.cmd`
@@ -35,8 +36,9 @@ HTTP 交换，整段纯文本，可直接复制给别人复现：
 - 请求行 / 请求头 / 请求体；
 - 响应状态行 / 响应头 / 响应体；
 - `# url`、`# template`、`# params`、`# query`、`# curl`；
-- `# response json`：解析后的 JSON 结构（pretty）；
-- `# JSON`：一行完整 JSON 记录，含 `id` / `request` / `response`；
+- JSON body **递归 pretty**：请求体和响应体都按标准 JSON 展开，每一层每个字段一行
+  （不是只展开第一层）；`# curl` 也改成多行续行、body 同样 pretty，截图不需要横向拖动；
+  curl 里的 `content-length` 会省略（pretty 后长度变了，由 curl 自己算）；
 - 每个请求有编号（`# id: req-001`），请求头带 `x-request-id`；
   响应有同名头时记 `# response id`。
 
@@ -45,9 +47,9 @@ HTTP 交换，整段纯文本，可直接复制给别人复现：
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `REQUEST_LOG` | `structured` | `line` = 退回原来的单行 `→ / ←` 摘要 |
-| `REQUEST_LOG_JSON` | `true` | 是否写一行完整 JSON 记录 |
-| `REQUEST_LOG_PRETTY_JSON` | `true` | 响应块里是否 pretty 展示 JSON |
-| `REQUEST_LOG_ESCAPE_NEWLINES` | `true` | 是否额外输出一行把真实换行转成 `\n` 的 body |
+| `REQUEST_LOG_PRETTY_JSON` | `true` | JSON body 递归展开，每个字段一行 |
+| `REQUEST_LOG_JSON` | `false` | 额外写一行 `# JSON:` 机器记录；默认关，避免一行 JSON |
+| `REQUEST_LOG_ESCAPE_NEWLINES` | `false` | 额外输出一行把真实换行转成 `\n` 的 body；默认关 |
 | `REQUEST_LOG_BODY_LIMIT` | `0` | body 落日志的字符上限，0 = 不截断 |
 
 路径参数与 query 直接在 client 里写：
@@ -72,8 +74,8 @@ ctx.http.get('/orders/:id', { params: { id: 7 }, query: { tag: 'x' } });
 │   ├── latest.js           当前 server 启动脚本（默认 mvn spring-boot:run）
 │   └── v1.js               可选历史版本
 ├── runs/
-│   ├── latest/             最新一轮：脚本快照 + server.log + clients.log + logs/ + summary.json
-│   └── <时间戳>/           每一轮的历史闭环
+│   ├── latest/             当前运行轮，实时写入（脚本快照 + server.log + clients.log + logs/ + summary.json）
+│   └── <时间戳>/           每轮完成后的归档副本
 ├── shared/                 探活 / http / 日志 / 进程 / 目录扫描 / 轮次 / supervisor
 └── scripts/
     ├── init.js             幂等初始化、新增 client、版本快照
