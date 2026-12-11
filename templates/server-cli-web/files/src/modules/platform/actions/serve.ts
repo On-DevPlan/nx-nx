@@ -24,7 +24,7 @@ export class ServeAction extends ActionBase<typeof input> {
     id: 'serve',
     cli: ['serve'],
     http: null,
-    summary: '启动 Web 面板（默认 :{{port}}；--port N 改端口；--no-open 不开浏览器；--allow-origin 收紧跨域来源；端口上已是本面板则直接打开它；NX_SERVE_NO_OPEN=1 全局不开浏览器）',
+    summary: '启动{{#if web}} Web 面板{{/if}}{{#unless web}} HTTP 服务（本项目未生成前端，根路径为说明页）{{/unless}}（默认 :{{port}}；--port N 改端口；--no-open 不开浏览器；--allow-origin 收紧跨域来源；端口上已是本服务则直接打开它；NX_SERVE_NO_OPEN=1 全局不开浏览器）',
     input,
   })
   override async run(ctx: ActionInput<this['_input']>): Promise<never> {
@@ -67,7 +67,7 @@ export class ServeAction extends ActionBase<typeof input> {
     const addr = `http://${host}:${actualPort}`;
 
     console.log(APP_NAME + ' v' + VERSION);
-    console.log(`面板:   ${addr}`);
+    console.log(`{{#if web}}面板{{/if}}{{#unless web}}服务{{/unless}}:   ${addr}`);
     console.log(`存储:   ${storePathFromEnv()}`);
     console.log('CLI:    ' + APP_NAME + ' help（每个按钮都有对应命令，agent 可加 --json）');
     console.log('按 Ctrl+C 停止');

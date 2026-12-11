@@ -4,8 +4,8 @@ import net from 'node:net';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { listTemplates as coreList, loadTemplate, resolveVars, renderString, decorateMeta, detectOutputMode } from '../../core/templates.js';
-import { resolveOptions, applyBeforeGenerate, applyAfterGenerate, readTemplateReadme } from '../../core/template-hooks.js';
-import { generate, listVarExpansions, walkTemplate } from '../../core/generate.js';
+import { resolveOptions, applyBeforeGenerate, applySkipFiles, applyAfterGenerate, readTemplateReadme } from '../../core/template-hooks.js';
+import { generate, isSkipped, listVarExpansions, walkTemplate } from '../../core/generate.js';
 import { badInput } from '../../core/errors/index.js';
 import { asAbsolutePath, type AbsolutePath } from '../../core/brand.js';
 import type { HookCtx } from '../../core/template-hooks.js';
@@ -90,7 +90,10 @@ export async function preview({
   const rawDir = options.dir;
   vars = await applyBeforeGenerate(dir, vars, hookCtx({ dir: rawDir }));
 
-  const files = await walkTemplate(join(dir, 'files') as AbsolutePath);
+  // 跳过清单也要在变量补齐之后算（跳过条件可能就是钩子刚补上的值），
+  // 且必须与 create 用同一份清单——否则预览会多报一批「实际不会生成」的文件。
+  const skip = await applySkipFiles(dir, vars, hookCtx({ dir: rawDir }));
+  const files = (await walkTemplate(join(dir, 'files') as AbsolutePath)).filter((f) => !isSkipped(f, skip));
   // 与 generate() 同步：列表变量展开为多份，单变量照旧一份。预览看到的清单就是
   // 落盘时的清单，不会有「preview 显示 a_ts/a_ts 但生成的是 a_ts/」这种错位。
   const rendered = files
@@ -158,6 +161,7 @@ export async function create({
     targetDir,
     vars,
     dryRun,
+    skip: await applySkipFiles(dir, vars, hookCtx({ cwd, dir: hookDir })),
     allowExisting: outputMode === 'overlay',
   });
 
@@ -168,7 +172,9 @@ export async function create({
     extra = await applyAfterGenerate(dir, targetDir, vars, hookCtx({ cwd }));
   }
 
-  const nextSteps = (meta.nextSteps || []).map((s) => renderString(s, vars));
+  const nextSteps = (meta.nextSteps || [])
+    .map((s) => renderString(s, vars))
+    .filter((s) => s.trim() !== '');
 
   return {
     status: 'ok',

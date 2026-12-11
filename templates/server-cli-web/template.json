@@ -5,12 +5,12 @@
   "namePrefix": "nx-",
   "nextSteps": [
     "cd {{name}} && pnpm install",
-    "pnpm dev            # vite + 后端 tsx 直跑源码，改码即生效",
+    "pnpm dev            # tsx 直跑源码，改码即生效{{#if web}}（vite 一起起，前端热更新）{{/if}}",
     "pnpm test           # lint(含行数/字符数限制) + typecheck + build + smoke + unit",
-    "pnpm start          # 构建并启动面板",
-    "{{name}} greet <名字>    # 试试与面板同源的 CLI 命令（可加 --loud、--json）",
-    "面板左栏：拖右边界改宽 / 点左上角图标收起成 56px 轨道 / 点组名折叠该组——宽度与展开状态都记在 localStorage",
-    "面板里点「API 文档」——它和首页一样不写 layout，直接落在默认侧栏壳下；将来要加新版式（分栏 / 全屏 / 顶栏），在 app/shells/ 加一个壳并在 layouts.ts 登记一行即可，页面代码零改动"
+    "pnpm start          # 构建并{{#if web}}启动面板{{/if}}{{#unless web}}启动服务{{/unless}}",
+    "{{name}} greet <名字>    # 试试与接口同源的 CLI 命令（可加 --loud、--json）",
+    "{{#if web}}面板左栏：拖右边界改宽 / 点左上角图标收起成 56px 轨道 / 点组名折叠该组——宽度与展开状态都记在 localStorage{{/if}}",
+    "{{#if web}}面板里点「API 文档」——它和首页一样不写 layout，直接落在默认侧栏壳下；将来要加新版式（分栏 / 全屏 / 顶栏），在 app/shells/ 加一个壳并在 layouts.ts 登记一行即可，页面代码零改动{{/if}}"
   ],
   "options": [
     {
@@ -34,6 +34,13 @@
       "label": "项目描述",
       "default": "本机工具：TypeScript 版 CLI 与 Web 面板同源",
       "hint": "写进 package.json 与面板副标题"
+    },
+    {
+      "name": "web",
+      "type": "boolean",
+      "label": "Web 面板（前端）",
+      "default": true,
+      "hint": "默认 true。关掉（CLI: --no-web / --web=false；面板: 开关拨掉）则只生成 server + CLI：不带 src/web 前端树，也不带 vite / React 依赖，接口、测试、skill 照常生成"
     },
     {
       "name": "port",

@@ -39,5 +39,30 @@ export function collectOptions(
   ctx: Record<string, unknown>,
   options: readonly OptionSpec[]
 ): Record<string, unknown> {
-  return { ...pickOptions(ctx, options), ...parseSetList(ctx.set) };
+  const out: Record<string, unknown> = { ...pickOptions(ctx, options), ...parseSetList(ctx.set) };
+  applyNegations(ctx, options, out);
+  return out;
+}
+
+/**
+ * `--no-<选项>` 归一化。
+ *
+ * 为什么需要：模板选项是在**声明期不可枚举**的，扫描器不知道哪个布尔，
+ * 于是 `--no-web` 只会被原样收成键 `no-web`——用户以为自己关掉了前端，
+ * 实际什么都没发生（最坏的一类失败：静默无效）。
+ * 这里把 boolean 选项的 `no-` 前缀认成 false，与 `--web=false` 等价。
+ *
+ * 显式给了 `--web=…` 时不覆盖：两种写法同时出现，看得见的那个值优先。
+ */
+function applyNegations(
+  ctx: Record<string, unknown>,
+  options: readonly OptionSpec[],
+  out: Record<string, unknown>
+): void {
+  for (const opt of options) {
+    if ((opt.type || 'string') !== 'boolean') continue;
+    if (out[opt.name] !== undefined) continue;
+    if (ctx['no-' + opt.name] === undefined) continue;
+    out[opt.name] = false;
+  }
 }

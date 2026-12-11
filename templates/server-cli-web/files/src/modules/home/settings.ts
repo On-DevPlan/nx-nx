@@ -120,7 +120,8 @@ export function renderSettings(settings: Settings): string {
   for (const g of groups) lines.push(`  ${g.title}: ${g.views.join(' → ') || '(空)'}`);
 
   // 页面清单不在后端：它由前端 routes/*.ts 决定，后端只存「摆法」。
-  lines.push('', '页面清单由前端路由树决定（src/web/frontend/routes/），可用 panel 查看。');
+{{#if web}}  lines.push('', '页面清单由前端路由树决定（src/web/frontend/routes/），可用 panel 查看。');
+{{/if}}
   lines.push('例：{{name}} setting set --set \'navGroups=[{"title":"求职","views":["home"]}]\' --dry-run');
   return lines.join('\n');
 }

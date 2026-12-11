@@ -1,6 +1,6 @@
 {
   "name": "nx-nx",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "nx 系列项目生成器 — 把模板物化成项目：server-cli-web / mono-gf / std-a-lang / js-controller，CLI 与 Web 面板同源",
   "type": "module",
   "bin": {

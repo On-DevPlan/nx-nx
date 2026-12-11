@@ -14,6 +14,7 @@ pnpm install && pnpm start        # 起面板（可视化创建）
 node bin/nx-nx.mjs template list
 node bin/nx-nx.mjs template describe server-cli-web
 node bin/nx-nx.mjs template create server-cli-web --letters zz --dir ../nx-zz
+node bin/nx-nx.mjs template create server-cli-web --letters zz --dir ../nx-zz-api --no-web   # 只要 server + CLI
 cd ../nx-zz && pnpm install && pnpm start
 ```
 
@@ -21,7 +22,7 @@ cd ../nx-zz && pnpm install && pnpm start
 
 | 模板 | 作用 |
 | --- | --- |
-| `server-cli-web` | serve 驱动的 CLI + Web 面板骨架（TS）：CLI 与 API 同源、编译期类型安全、带发版流水线 |
+| `server-cli-web` | serve 驱动的 CLI + Web 面板骨架（TS）：CLI 与 API 同源、编译期类型安全、带发版流水线；`--no-web` 可只生成 server + CLI |
 | `mono-gf` | GoFrame + React + nginx + PostgreSQL 的全栈 mono-repo 骨架 |
 | `std-a-lang` | `a_{语言}` 命名空间骨架（sdk / proj / res / doc 四象限），可一次铺多个语言 |
 | `js-controller` | 给已有项目补的本地启动编排：`node main.js` 起 mvn server → JS 探活 → 跑 client → 一轮一目录归档；产物落在 `<项目>/.tool/js-controller`，零依赖 |
@@ -202,18 +203,33 @@ templates/<模板id>/
 
 ### hooks.mjs
 
-默认导出 `{ options?, beforeGenerate?, afterGenerate? }`，皆可选、可 async：
+默认导出 `{ options?, beforeGenerate?, skipFiles?, afterGenerate? }`，皆可选、可 async：
 
 - `options(ctx)` → 追加/覆盖选项定义（值域依赖运行环境时用，如探测空闲端口）
 - `beforeGenerate(vars, ctx)` → 返回 vars 补丁（生成前补默认值）
+- `skipFiles(vars, ctx)` → 返回要**整棵跳过**的模板相对路径（如 `src/web`），按「等于该项或落在其目录下」匹配。
+  预览与生成共用这份清单，所以 `--dry-run` 看到的文件就是最终产物
 - `afterGenerate(targetDir, vars, ctx)` → 产出二进制产物（如 logo；返回 `{note}` 展示）
 
 `ctx` 提供 `probePort(port)` / `probePorts({start, count})`。
+
+布尔选项在 CLI 上支持 `--web=false` 与 `--no-web` 两种写法（后者由 `collectOptions` 归一到前者）。
 
 ### 变量
 
 占位符 `{{var}}` 出现在文件**路径**与**文本内容**两处；二进制文件按字节原样复制。
 GitHub Actions 的 `${{ ... }}` 语法不会被误替换（`[\w-]+` 不匹配空格与点号，有测试钉住）。
+
+文本内容还支持**条件块**（路径不支持，路径请用 `skipFiles`）：
+
+```
+{{#if web}}这段只在 web 为真时出现{{/if}}
+{{#unless web}}这段只在 web 为假时出现{{/unless}}
+```
+
+条件块可嵌套、必须成对；引用了未声明的变量会直接报错（而不是静默当作「假」）。
+`skipFiles` 负责「整棵文件不要」，条件块负责「文件里某几行改口」——两者配合，
+一个模板就能带多种形态的产物。
 
 ## 面板（serve）
 

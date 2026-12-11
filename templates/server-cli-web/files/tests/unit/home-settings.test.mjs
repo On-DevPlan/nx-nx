@@ -153,5 +153,7 @@ test('renderSettings：打印摆法，且说明页面清单来自前端', async 
   const d = await home.run();
   const text = mod.renderSettings(d);
   assert.match(text, /隐藏 \d+ 个/);
-  assert.match(text, /前端路由树/, '要明确告诉人：页面清单不在后端');
-});
+{{#if web}}  assert.match(text, /前端路由树/, '要明确告诉人：页面清单不在后端');
+{{/if}}{{#unless web}}  // 没前端就没有页面清单可言，输出里不该再提前端路由树
+  assert.doesNotMatch(text, /前端路由树/);
+{{/unless}}});

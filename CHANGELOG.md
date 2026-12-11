@@ -1,3 +1,22 @@
+## [0.23.0] - 2026-12-08
+
+### 新增 server-cli-web 的 `web` 开关：可以只生成 server + CLI
+
+- `template create server-cli-web` 新增布尔选项 `web`（默认 `true`）。关掉即只生成
+  后端 + CLI：CLI 写法 `--no-web`（或 `--web=false`），面板上是「Web 面板（前端）」开关。
+- 生成器新增两个通用能力，模板不必再靠 afterGenerate 逐个删改文件：
+  - `hooks.skipFiles(vars, ctx)`：按模板相对路径整棵跳过（目录级匹配），
+    **preview 与 generate 共用同一份清单**，`--dry-run` 看到的文件就是最终产物；
+  - 文本内容支持条件块 `{{#if var}}…{{/if}}` / `{{#unless var}}…{{/unless}}`（可嵌套，
+    未闭合或引用未声明变量直接报错），用于 package.json 依赖/脚本、文档与静态兜底页改口。
+- `web=false` 时跳过：`src/web/**`、vite 与 web 的 tsconfig、`scripts/dev.mjs`、
+  `scripts/gen-api-client.mjs`、`tools/logo-gen`、四个读前端树的用例、`A01-加一个页面`。
+  其余（action 注册表、接口、smoke、行数门禁、A02）全部照旧。
+- 无前端时 `serve` 的根路径不再是 404，而是一页说明（指向 `/api/api-docs`、
+  `/api/health`、`/api/routes`）；`pnpm dev` 直接 `cli.ts serve`，不再等 vite。
+- `collectOptions` 认 `--no-<选项>` 写法（模板选项声明期不可枚举，扫描器无法自行判断布尔）。
+- 验证：`web=false` 产物 82 个文件，`pnpm test` 52 项全绿；默认形态 122 个文件、73 项全绿。
+
 ## [0.22.1] - 2026-12-07
 
 ### 修复 js-controller：runs/latest 改为「当前运行轮实时目录」

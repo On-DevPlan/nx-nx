@@ -17,6 +17,20 @@ import { asAbsolutePath, type AbsolutePath } from '../core/brand.js';
 const PUBLIC_DIR: AbsolutePath = asAbsolutePath(
   resolve(fileURLToPath(new URL('../web/public/', import.meta.url))),
 );
+{{#unless web}}
+// 本次生成关掉了前端（web=false）：没有静态面板可发。根路径给一页说明 + 接口入口，
+// 比裸露的 404 更能说明「服务是活的，只是没有页面」——打开浏览器的人不会以为服务挂了。
+const NO_UI_HTML = [
+  '<!doctype html><meta charset="utf-8"><title>{{name}}</title>',
+  '<style>body{font:15px/1.7 system-ui;margin:64px auto;max-width:36rem;padding:0 1.5rem;color:#222}',
+  'code{background:#f4f4f5;padding:.1em .35em;border-radius:4px}</style>',
+  '<h1>{{name}}</h1>',
+  '<p>本项目生成时关掉了前端（<code>web=false</code>）：只有 HTTP 接口与 CLI，没有网页界面。</p>',
+  '<p>接口入口：<a href="/api/api-docs">/api/api-docs</a>（OpenAPI）·',
+  '<a href="/api/health">/api/health</a> · <a href="/api/routes">/api/routes</a></p>',
+  '<p>命令行：<code>{{name}} help</code>；全部接口与命令对照：<code>{{name}} routes</code></p>',
+].join('');
+{{/unless}}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -101,7 +115,13 @@ export class PanelServer {
       });
       res.end(buf);
     } catch {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      {{#unless web}}// 只在根路径给说明页；静态资源的 404 保持原样（真找不到就说找不到）。
+      if (rel === 'index.html') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(NO_UI_HTML);
+        return;
+      }
+      {{/unless}}res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
     }
   }

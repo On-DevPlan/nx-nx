@@ -317,12 +317,60 @@ function coerceOption(opt: OptionSpec, raw: unknown): unknown {
 
 // 把目标目录里的 {{var}} 渲染出来（用于 gitignore 里排除自身等场景）
 export function renderString(src: string, vars: Record<string, unknown>): string {
-  return String(src).replace(/\{\{([\w-]+)\}\}/g, (_, key: string) => {
+  return expandBlocks(String(src), vars, false).replace(/\{\{([\w-]+)\}\}/g, (_, key: string) => {
     if (!(key in vars)) {
       throw specError(`模板使用了未声明的变量 {{${key}}}（已提供: ${Object.keys(vars).join(', ')}）`);
     }
     return String(vars[key]);
   });
+}
+
+/**
+ * 条件块：让**同一份模板**按开关裁剪文本内容。
+ *
+ *   {{#if web}}…{{/if}}        变量为真时保留
+ *   {{#unless web}}…{{/unless}} 变量为假时保留
+ *
+ * 为什么需要它：模板的「模式开关」（如 server-cli-web 的 `web`）不只要跳过整棵
+ * 前端树，还要让 package.json 的依赖与脚本、文档里的说明、静态兜底一起改口。
+ * 没有条件块时只能靠钩子在生成后逐字符改文件——那是模板作者最难维护的活，
+ * 而且改动看不见（读模板读不出来产物长什么样）。
+ *
+ * 实现：只认最内层（内容里不含块标记）后逐层收敛，因此天然支持嵌套；
+ * 大小写与空格宽容（`{{# if  web }}` 也认），但块标记必须成对。
+ */
+const INNER_BLOCK =
+  /\{\{#(if|unless)\s+([\w-]+)\s*\}\}((?:(?!\{\{[#/](?:if|unless)\b)[\s\S])*?)\{\{\/\1\}\}/;
+
+function expandBlocks(src: string, vars: Record<string, unknown>, lenient: boolean): string {
+  let out = src;
+  let guard = 0;
+  while (guard++ < 500) {
+    const m = INNER_BLOCK.exec(out);
+    if (!m) break;
+    const whole = m[0];
+    const kind = m[1];
+    const name = m[2] as string;
+    const inner = m[3] as string;
+
+    let keep: boolean;
+    if (!Object.prototype.hasOwnProperty.call(vars, name)) {
+      // 严格渲染（真正生成）时，条件里的变量必须已声明——拼错变量名不能静默变成「永远为假」。
+      // 宽松渲染（面板列表，还没有 vars）时整块丢弃：宁可少显示一行，也不把标记原样吐给用户。
+      if (!lenient) throw specError(`条件块引用了未声明的变量 {{${name}}}（已提供: ${Object.keys(vars).join(', ')}）`);
+      keep = false;
+    } else {
+      const on = Boolean(vars[name]);
+      keep = kind === 'if' ? on : !on;
+    }
+    out = out.slice(0, m.index) + (keep ? inner : '') + out.slice(m.index + whole.length);
+  }
+
+  // 收敛完还留着块标记 = 缺配对的闭合标签。放过去的话用户会看到字面量 {{#if}}。
+  if (/\{\{[#/](?:if|unless)\b/.test(out)) {
+    throw specError('条件块未闭合：{{#if}} / {{#unless}} 必须分别用 {{/if}} / {{/unless}} 闭合');
+  }
+  return out;
 }
 
 // 宽松渲染：模板**元数据**里的展示文本用（hint / nextSteps / description）。
@@ -332,16 +380,18 @@ export function renderString(src: string, vars: Record<string, unknown>): string
 // （用户还没填字母）。此时把 {{name}} 原样显示出来，用户能看懂
 // 「这里将来会变成我的项目名」；抛错则整个列表都打不开。
 export function renderMetaText(src: unknown, vars: Record<string, unknown>): string {
-  return String(src == null ? '' : src).replace(/\{\{([\w-]+)\}\}/g, (m, key: string) =>
-    key in vars ? String(vars[key]) : m
-  );
+  // 条件块按「变量缺席」处理：列表阶段还没有用户输入，块内内容一律不展示，
+  // 免得把 {{#if web}} 这种标记原样吐到面板上。
+  const body = expandBlocks(String(src == null ? '' : src), vars, true);
+  return body.replace(/\{\{([\w-]+)\}\}/g, (m, key: string) => (key in vars ? String(vars[key]) : m));
 }
 
 // 给模板元数据里所有面向用户的文本字段做一次宽松渲染
 export function decorateMeta(meta: TemplateMeta, vars: Record<string, unknown>): TemplateMeta {
   const out: TemplateMeta = { ...meta };
   out.description = renderMetaText(meta.description, vars);
-  out.nextSteps = (meta.nextSteps || []).map((s) => renderMetaText(s, vars));
+  // 条件块可能把一整条下一步裁掉（如没前端时的「面板」提示），空条目不再展示
+  out.nextSteps = (meta.nextSteps || []).map((s) => renderMetaText(s, vars)).filter((s) => s.trim() !== '');
   out.options = (meta.options || []).map((o) => ({
     ...o,
     label: renderMetaText(o.label, vars),

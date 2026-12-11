@@ -37,6 +37,34 @@ test('renderString: 键含连字符也能识别（\\w 不含 -，字符类必须
   assert.equal(renderString('{{app-name}}', { 'app-name': 'ok' }), 'ok');
 });
 
+// ---- 条件块：模板的「模式开关」靠它裁剪文本（见 server-cli-web 的 web 选项）----
+
+test('renderString: {{#if}} / {{#unless}} 按变量真假保留或丢弃整块', () => {
+  const tpl = 'a{{#if web}}B{{/if}}c{{#unless web}}D{{/unless}}e';
+  assert.equal(renderString(tpl, { web: true }), 'aBce');
+  assert.equal(renderString(tpl, { web: false }), 'acDe');
+});
+
+test('renderString: 条件块可嵌套，内层先收敛', () => {
+  const tpl = '{{#if web}}[{{#if swagger}}S{{/if}}]{{/if}}!';
+  assert.equal(renderString(tpl, { web: true, swagger: true }), '[S]!');
+  assert.equal(renderString(tpl, { web: true, swagger: false }), '[]!');
+  assert.equal(renderString(tpl, { web: false, swagger: true }), '!');
+});
+
+test('renderString: 条件块里引用了未声明变量必须报错，不能静默当作假', () => {
+  assert.throws(() => renderString('{{#if nope}}x{{/if}}', { web: true }), /未声明的变量/);
+});
+
+test('renderString: 条件块缺闭合标签必须报错，不能把标记漏进产物', () => {
+  assert.throws(() => renderString('{{#if web}}x', { web: true }), /未闭合/);
+  assert.throws(() => renderString('{{#unless web}}x{{/if}}', { web: false }), /未闭合/);
+});
+
+test('renderString: 条件块内的普通占位符照旧替换', () => {
+  assert.equal(renderString('{{#if web}}{{name}} 有面板{{/if}}', { web: true, name: 'nx-zz' }), 'nx-zz 有面板');
+});
+
 test('resolveVars: letters 派生 name / envPrefix', () => {
   const meta = { id: 'server-cli-web', namePrefix: 'nx-', options: [{ name: 'letters', type: 'letters', required: true }] };
   const vars = resolveVars(meta, { letters: 'AB' });

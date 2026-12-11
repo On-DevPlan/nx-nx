@@ -46,6 +46,13 @@ export async function walkTemplate(root: AbsolutePath, { rel = '' }: { rel?: str
   return out;
 }
 
+// 是否在跳过清单里：**目录级**语义——命中 `src/web` 就等于跳过它下面全部文件。
+// 按「路径段相等」判定而不是 startsWith，避免 `src/web2` 被 `src/web` 误伤。
+export function isSkipped(rel: string, skip: readonly string[] = []): boolean {
+  const norm = rel.replace(/\\/g, '/');
+  return skip.some((entry) => norm === entry || norm.startsWith(entry + '/'));
+}
+
 // 目标目录安全检查：**存在且非空**就直接拒绝，绝不静默覆盖。
 // 生成器覆盖用户已有目录是不可逆事故，宁可在这一步烦人。
 export async function assertTargetUsable(dir: AbsolutePath): Promise<{ exists: boolean }> {
@@ -66,6 +73,11 @@ export interface GenerateInput {
   vars: Record<string, unknown>; // resolveVars 的产物
   dryRun?: boolean; // true 时只算不写
   /**
+   * 模板相对路径的跳过清单（来自 hooks 的 skipFiles，见 core/template-hooks.ts）。
+   * 一项命中即整棵子树不参与生成——目录级排除靠它，别再往模板里塞 `if` 分支。
+   */
+  skip?: readonly string[];
+  /**
    * overlay 模板：目标目录允许非空（往现有项目里补子模块），
    * 但任何将要写出的文件已存在时整体拒绝——绝不覆盖。
    */
@@ -83,6 +95,7 @@ export async function generate({
   targetDir,
   vars,
   dryRun = false,
+  skip = [],
   allowExisting = false,
 }: GenerateInput): Promise<GenerateResult> {
   const srcRoot = join(templateDir, 'files');
@@ -94,7 +107,7 @@ export async function generate({
   // 否则「目录非空」会被更早的变量错误盖掉（旧行为与用户预期都是先报目录）。
   if (!dryRun && !allowExisting) await assertTargetUsable(targetDir);
 
-  const rels = await walkTemplate(srcRoot as AbsolutePath);
+  const rels = (await walkTemplate(srcRoot as AbsolutePath)).filter((rel) => !isSkipped(rel, skip));
   const targetRoot = resolve(targetDir);
   // 先展开成完整计划：路径校验与「已存在文件」预检都在写盘之前完成，
   // overlay 模板不会出现「写了前几个文件才发现冲突」的半成品。
