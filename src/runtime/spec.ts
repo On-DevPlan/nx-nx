@@ -20,11 +20,13 @@ export function cliPathsOf(action: { cli: ActionShape['cli'] }): string[][] {
   return Array.isArray(first) ? (cli as string[][]) : [cli as string[]];
 }
 
-// 位置参数规格：字符串表示必填，对象可声明 optional / rest（收集剩余全部）
+// 位置参数规格：字符串表示必填，对象可声明 optional / rest（收集剩余全部）与说明
 export interface ResolvedArg {
   name: string;
   required: boolean;
   rest?: boolean;
+  /** 参数说明：单条 help 的「参数:」段渲染它。 */
+  desc?: string;
 }
 
 export function argSpecsOf(action: { args?: readonly ArgEntry[] }): ResolvedArg[] {

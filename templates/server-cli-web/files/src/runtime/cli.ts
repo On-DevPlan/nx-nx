@@ -4,11 +4,15 @@
 // 命令表、help 文本、参数归一化与校验全部由声明派生，新增命令只需在所属模块
 // （ModuleBase 子类）写一个装饰方法。
 //
+// help 有三处入口，全部落到同一份渲染（见 help.ts）：
+//   `{{name}} help [主题…]` / `{{name}} [组…] --help` / `{{name}} [组…] help`
+// 后两种是「求助 flag/词」而不是命令参数：解析前先摘掉，再按主题查表。
+//
 // serve 端的 OOP 约定：命令解析与派发是 CliApp 的实例成员——registry 经构造注入，
-// `run(argv)` 是唯一对外入口；bin/nx-nx.mjs 调的是兼容函数 runCli（内部转 cliApp.run）。
+// `run(argv)` 是唯一对外入口；bin/{{letters}}.mjs 调的是兼容函数 runCli（内部转 cliApp.run）。
 import { APP_NAME, STORE_ENV } from '../core/paths.js';
 import { toErrorPayload, exitCodeOf, badInput } from '../core/errors/index.js';
-import { registry } from './registry.js';
+import { registry, MODULES } from './registry.js';
 import type { Registry } from './registry.js';
 import { cliPathsOf, usageOf } from './spec.js';
 import { normalizeCliValue, parseInput, type FieldDesc } from './zod-bridge.js';
@@ -18,7 +22,14 @@ import {
   helpEntries,
   renderHelp,
   printCommandHelp,
+  type CommandEntry,
 } from './help.js';
+
+// 模块标题只服务 help 的展示层：命令表本身只带 module id，标题从注册表取，
+// 避免每个 action 都抄一遍中文名。
+const MODULE_TITLES: Record<string, string> = Object.fromEntries(
+  MODULES.map((m) => [m.id as string, m.title as string]),
+);
 
 export class CliApp {
   constructor(private reg: Registry) {}
@@ -28,20 +39,85 @@ export class CliApp {
     return this.reg.actions as ZodBoundAction[];
   }
 
+  /** 命令条目（带模块标题、签名、参数表）——help 与面板共用这一份形状。 */
+  get entries(): CommandEntry[] {
+    return this.commands.map((c) => commandEntry(c, MODULE_TITLES));
+  }
+
   /** 唯一对外入口：bin 与 dev（tsx 直跑）都从 run(argv) 进。 */
   async run(argv: string[]): Promise<void> {
     const { rest, json, store } = this.splitGlobals(argv);
     if (store) process.env[STORE_ENV] = store;
 
-    const hit = this.resolveCommand(rest);
+    // `--help` 是求助 flag 而非命令参数：任意位置摘掉（顶层 / 组级 / 命令级三处入口）。
+    //
+    // 只认 `--` 分隔符**之前**的 `--help`：之后是位置参数（脚本正文/参数里写
+    // `--help` 很常见），把它当求助 flag 会让 `run x -- --help` 跑成帮助。
+    const sep = rest.indexOf('--');
+    const head = sep < 0 ? rest : rest.slice(0, sep);
+    let target = rest;
+    let wantHelp = false;
+    let all = false;
+
+    // 只有「不是别的 flag 的值」的 --help 才是求助：`setting set --key --help` 里的
+    // --help 是 --key 的值，按求助处理会让用户拿不到缺值报错。`--key=--help` 与
+    // `-- --help` 本来就安全（前者不是独立 token，后者在分隔符之后）。
+    const preHit = this.resolveCommand(target);
+    const valueFlags = new Set(
+      (preHit?.cmd.fields ?? [])
+        .filter((f) => !f.positional && f.kind !== 'boolean' && f.name !== preHit?.cmd.restArg)
+        .map((f) => f.name),
+    );
+    const isFlagValue = (i: number): boolean => {
+      const prev = head[i - 1];
+      if (prev === undefined || !prev.startsWith('--') || prev === '--' || prev.includes('=')) return false;
+      return valueFlags.has(prev.slice(2));
+    };
+    const helpAt = head.findIndex((t, i) => t === '--help' && !isFlagValue(i));
+    if (helpAt >= 0) {
+      wantHelp = true;
+      // `--all` 与 `--help` 组合（`home --help --all`）时是全表范围，不是主题词。
+      const allAt = head.findIndex((t, i) => t === '--all' && !isFlagValue(i));
+      all = allAt >= 0;
+      target = rest.filter((t, i) => {
+        if (i >= head.length) return true;
+        return i !== helpAt && !(all && i === allAt);
+      });
+    }
+
+    // `{{name}} skill help` 与 `{{name}} skill --help` 同义：末尾的 help 只有在
+    // 前面解析不出完整命令时才当求助词——否则 `greet help` 里的 help 是名字。
+    // 例外：命中的命令**不收任何位置参数**时（version 这类），help 不可能是它的
+    // 参数，按求助处理——`{{name}} version help` 与 `version --help` 同义。
+    if (!wantHelp && target.length > 1 && target[target.length - 1] === 'help') {
+      const hit = this.resolveCommand(target);
+      const takesPositional = hit
+        ? hit.cmd.fields.some((f) => f.positional) || Boolean(hit.cmd.restArg)
+        : true;
+      if (!hit || !takesPositional) {
+        wantHelp = true;
+        target = target.slice(0, -1);
+      }
+    }
+
+    if (wantHelp) {
+      // `{{name}} help home --help` 与 `{{name}} home --help` 同义：开头的 help
+      // 是入口词而不是主题，留着会让它命中 help 命令自身。单段 `help --help`
+      // 不剥——那是「help 命令自己的帮助」。
+      const topic = target.length >= 2 && target[0] === 'help' ? target.slice(1) : target;
+      this.printHelp(topic, json, all);
+      return;
+    }
+
+    const hit = this.resolveCommand(target);
 
     // 无参数、或只有全局 flag：显示帮助（与历史行为一致，退出码 0）
     if (!hit) {
-      if (!rest.length) {
-        console.log(renderHelp(helpEntries(undefined, this.commands.map(commandEntry)), ''));
+      if (!target.length) {
+        console.log(renderHelp(this.entries, { overview: true }));
         return;
       }
-      console.error(`未知命令: ${rest.join(' ')}`);
+      console.error(`未知命令: ${target.join(' ')}`);
       console.error('运行 ' + APP_NAME + ' help 查看用法');
       process.exitCode = 1;
       return;
@@ -50,14 +126,34 @@ export class CliApp {
     const { cmd, rest: tail } = hit;
 
     try {
-      if (tail.includes('--help')) {
-        printCommandHelp(cmd);
-        return;
-      }
-
       const input = this.parseInput(cmd, tail);
       const data = await cmd.run(input, { transport: 'cli' });
       await this.emit(cmd, data, json, input as Record<string, unknown>);
+    } catch (err) {
+      this.fail(err, json);
+    }
+  }
+
+  // ---- help 的三个入口共用这一条 ----
+
+  // 主题按「完整命令 → 模块/命令组/action id」依次试；主题空 = 概览。
+  // 未知主题走 fail（不退出进程，退出码与错误码仍走统一契约）。
+  private printHelp(target: readonly string[], json: boolean, all = false): void {
+    if (!target.length) {
+      console.log(renderHelp(this.entries, all ? { all: true } : { overview: true }));
+      return;
+    }
+    try {
+      // 完整路径优先：`skill install --help` 给那一条，不是整个 skill 组。
+      // `--all` 时即使命中也给全表——用户已经明说要全表了。
+      const hit = all ? null : this.resolveCommand([...target]);
+      if (hit) {
+        printCommandHelp(this.entries.find((e) => e.id === hit.cmd.id)!, this.entries);
+        return;
+      }
+      const label = target.join(' ');
+      const entries = helpEntries(label, this.entries);
+      console.log(renderHelp(entries, { all, label, pool: this.entries }));
     } catch (err) {
       this.fail(err, json);
     }
@@ -171,11 +267,18 @@ export function resolveCommand(
 // 解析剩余 token。布尔 flag 不吞下一个 token —— 否则 `skill install --force demo`
 // 会把 force 解析成字符串 'demo'，而 demo 本该是位置参数。
 // 布尔集合从 schema 字段推出（kind === 'boolean' 的非位置字段）。
+//
+// `--` 是分隔符：之后的 token 一律当位置参数。没有它，值以 `--` 开头（脚本正文、
+// 参数里写 `--flag` 很常见）就传不进去，`greet -- --help` 也会被当成求助。
 export function parseRest(rest: string[], fields: FieldDesc[], bools: Set<string>): { positionals: string[]; flags: Record<string, unknown> } {
   const positionals: string[] = [];
   const flags: Record<string, unknown> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
+    if (a === '--') {
+      positionals.push(...rest.slice(i + 1));
+      break;
+    }
     if (!a.startsWith('--')) {
       positionals.push(a);
       continue;
@@ -187,7 +290,8 @@ export function parseRest(rest: string[], fields: FieldDesc[], bools: Set<string
     }
     const key = a.slice(2);
     const next = rest[i + 1];
-    if (!bools.has(key) && next !== undefined && !next.startsWith('--')) {
+    // `--` 也不当值：它是分隔符，吞掉它会让后面的位置参数错位。
+    if (!bools.has(key) && next !== undefined && next !== '--' && !next.startsWith('--')) {
       setFlag(flags, key, next);
       i++;
     } else {
@@ -212,7 +316,8 @@ export function parseZodChannel(cmd: ZodBoundAction, tail: readonly string[]): u
   const { positionals, flags } = parseRest([...tail], cmd.fields, bools);
   const usage = usageOf(cmd);
 
-  const positionalFields = cmd.fields.filter((f) => f.positional);
+  // restArg 字段本身不按位置逐个消费——它收「剩下的全部」，所以要从位置字段里排除。
+  const positionalFields = cmd.fields.filter((f) => f.positional && f.name !== cmd.restArg);
   // 多余位置参数只在「没有尾部收参」时才是错误；声明了 restArg 则剩余全部收进
   // 该字段（不设上限——参考实现这里留了一个 restCount=1 的隐性截断，因零使用方
   // 从未暴露；按「收剩余全部」的文档语义修正）
@@ -240,7 +345,7 @@ export function parseZodChannel(cmd: ZodBoundAction, tail: readonly string[]): u
   return parseInput(cmd.input, raw, usage);
 }
 
-// 兼容入口：bin/nx-nx.mjs 与既有调用方都用它。
+// 兼容入口：bin/{{letters}}.mjs 与既有调用方都用它。
 export async function runCli(argv: string[]): Promise<void> {
   return cliApp.run(argv);
 }

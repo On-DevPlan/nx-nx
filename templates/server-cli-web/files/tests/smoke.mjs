@@ -67,8 +67,60 @@ test('greet 缺名字被拒且 exit 1', async () => {
 
 test('help <模块>：主题是位置参数（help home 列出该模块命令）', async () => {
   const text = (await run('help home')).stdout;
-  assert.match(text, /home:/, '应按模块分组列出');
+  assert.match(text, /home · 首页/, '模块标题应作为列表标题');
   assert.match(text, /greet/, 'home 模块的命令应在其中');
+});
+
+test('help 与 --help 同义：概览 / 模块 / 单条三层都可走', async () => {
+  // L1 概览：不展开命令表
+  for (const args of ['', 'help', '--help']) {
+    const text = (await run(args)).stdout;
+    assert.match(text, /模块:/, `args="${args}" 没走概览`);
+    assert.doesNotMatch(text, /{{name}} skill install/, `args="${args}" 不该平铺全部命令`);
+  }
+  // L2 模块：签名列表（不含字段说明）
+  const group = (await run('home --help')).stdout;
+  assert.match(group, /{{name}} greet <name>/, '模块层要给签名');
+  assert.doesNotMatch(group, /大声问候/, '字段说明只在单条详情里展开');
+  // L3 单条：参数/选项表
+  const detail = (await run('greet --help')).stdout;
+  assert.match(detail, /参数:/);
+  assert.match(detail, /大声问候/, '单条详情要展开字段说明');
+  assert.match(detail, /对应路由: POST \/api\/greet/);
+  // `help <单条>` 与 `<命令> --help` 同一份渲染
+  assert.match((await run('help greet')).stdout, /大声问候/);
+  // 全表留给 --all
+  assert.match((await run('help --all')).stdout, /全部命令（\d+ 条）/);
+});
+
+test('help 的入口词与 --all 组合不退化成「把词当主题」', async () => {
+  // 开头的 help 是入口词：`help home --help` 与 `home --help` 同义
+  assert.match((await run('help home --help')).stdout, /home · 首页/);
+  // `--all` 与 `--help` 组合是全表范围，不是主题
+  assert.match((await run('home --help --all')).stdout, /全部命令（home 的全部 \d+ 条）/);
+  // 不收位置参数的命令，末尾 help 只能是求助词（version 没有「名字」叫 help）
+  assert.match((await run('version help')).stdout, /{{name}} version/);
+});
+
+test('未知帮助主题 exit 1，--json 时 code 是 NOT_FOUND', async () => {
+  await assert.rejects(() => run('help nope'), (err) => err.code === 1);
+  // 失败时 execFile 的 reject 里带 stdout：--json 的错误对象仍可解析
+  const payload = JSON.parse(await run('help nope --json').catch((e) => e.stdout));
+  assert.equal(payload.code, 'NOT_FOUND');
+});
+
+test('--help 是别的 flag 的值时不算求助（`--key --help` 报缺值）', async () => {
+  // 独立 token 的 --help 紧跟在一个取值 flag 后面：它是那个 flag 的值。
+  // 若当求助，用户会拿到帮助文本而不是「缺值」报错，真正的笔误被藏起来。
+  await assert.rejects(
+    () => run('setting set --key --help'),
+    (err) => /参数 --key 需要提供值/.test(err.stderr),
+  );
+  // `--key=--help` 一直安全：不是独立 token，直接进校验
+  await assert.rejects(
+    () => run('setting set --key=--help'),
+    (err) => /未知设置项: --help/.test(err.stderr),
+  );
 });
 
 test('未知命令 exit 1', async () => {

@@ -21,13 +21,15 @@ export interface FlagSpec {
   hint?: string;
 }
 
-// 位置参数：字符串 = 必填；对象可声明 optional / rest（收集剩余全部）
+// 位置参数：字符串 = 必填；对象可声明 optional / rest（收集剩余全部）与说明
 export type ArgEntry =
   | string
   | {
       name: string;
       required?: boolean;
       rest?: boolean;
+      /** 参数说明：单条 help 的「参数:」段渲染它（与 flag 的 hint 同源）。 */
+      desc?: string;
     };
 
 export interface TransportMeta {

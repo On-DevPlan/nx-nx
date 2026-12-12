@@ -1,3 +1,27 @@
+## [0.24.0] - 2026-12-12
+
+### server-cli-web 模板补齐三级 help + `help`/`--help` 同义
+
+- 生成的 CLI 现在与 nx-nx 自身同一套 help 契约：`{{name}} help` 是概览（模块 +
+  条数 + 上手，不再平铺全部命令），`help <模块>` / `<模块> --help` 给签名列表，
+  `help <命令>` / `<命令> --help` 给参数/选项表，`help --all` 保留全表。
+- `help` 与 `--help` 同义，且组级也认：`{{name}} skill help` ≡
+  `{{name}} skill --help` ≡ `{{name}} help skill`；末尾 `help` 只有在前面解析不出
+  完整命令时才当求助词，`greet help` 仍是「问候名字 help」。
+- 单条详情逐字段展开 schema 的 `.describe()`（位置参数与选项都展开，与 Swagger /
+  cli-tree 同一份描述），列表层只给 brief 签名，字段说明不提前展开。
+- 模板 `tests/unit/api-client.test.mjs` 比对生成物前统一换行：Windows 检出时
+  入库文件是 CRLF、`gen-api-client` 写 LF，不归一的话刚生成的项目跑单测会假报
+  「cli-tree.json 过期」。
+- 模板新增 `tests/unit/help.test.mjs`（9 条）与 smoke 的回归（含三层、组合写法与
+  错误码）；`cli-tree.json` 重新生成（顺带修掉 `serve` 摘要与源码不一致的历史陈旧）。
+- 未知帮助主题的错误码从 `INTERNAL` 改为 `NOT_FOUND`——主题写错是用户输入问题，
+  agent 可按 code 分支。`help <组> --help` / `<组> --help --all` 等组合写法也归到
+  正确层级，不再把入口词或 `--all` 当主题；`--help` 是别的 flag 的值时
+  （`setting set --key --help`）仍按缺值报错，不被当成求助。
+- nx-nx 自身 CLI 同步支持 `--help` 与 `<组> help` 两种写法，`help <别名>` 也能命中，
+  新增 7 条回归（含 restArg 的 `[topic...]` 可选渲染、组合写法与错误码）。
+
 ## [0.23.0] - 2026-12-08
 
 ### 新增 server-cli-web 的 `web` 开关：可以只生成 server + CLI

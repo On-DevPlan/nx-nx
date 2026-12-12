@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { action } from '../../../runtime/action-decorator.js';
 import { ActionBase, type ActionInput } from '../../../runtime/action-base.js';
 import { APP_NAME, APP_DESC, APP_TITLE, STORE_ENV, storePathFromEnv } from '../../../core/paths.js';
-import { commandEntry, type CommandEntry } from '../../../runtime/help.js';
+import type { CommandEntry } from '../../../runtime/help.js';
 
 const VERSION = (
   JSON.parse(readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8')) as { version: string }
@@ -38,7 +38,7 @@ export class BootstrapAction extends ActionBase<typeof input> {
       app: { name: APP_NAME, title: APP_TITLE, description: APP_DESC, version: VERSION },
       storePath: storePathFromEnv(),
       storeEnv: STORE_ENV,
-      commands: cliApp.commands.map(commandEntry),
+      commands: cliApp.entries,
     };
   }
 }

@@ -42,16 +42,20 @@ test('单通道：全部 action（业务 + 平台）都是 @action 收集的 zod
 });
 
 test('生成物与 registry 逐字节一致（改声明必须 pnpm gen:api）', () => {
+  // 比对前统一换行：入库文件在 Windows 检出时被 autocrlf 改成 CRLF，而
+  // gen-api-client 写的是 LF——不归一的话，刚生成的项目跑单测会假报「过期」。
+  // 归一后仍是逐字节对账（除 EOL 外一个字符都不能差）。
+  const lf = (s) => s.replace(/\r\n/g, '\n');
   const generatedPath = join(ROOT, 'src', 'web', 'frontend', 'api', 'client.generated.ts');
   assert.equal(
-    readFileSync(generatedPath, 'utf8'),
-    generateClientSource(zodActions),
+    lf(readFileSync(generatedPath, 'utf8')),
+    lf(generateClientSource(zodActions)),
     'client.generated.ts 过期——运行 pnpm gen:api 重新生成',
   );
   const treePath = join(ROOT, 'src', 'web', 'frontend', 'api', 'cli-tree.json');
   assert.equal(
-    readFileSync(treePath, 'utf8'),
-    generateTreeJson(zodActions),
+    lf(readFileSync(treePath, 'utf8')),
+    lf(generateTreeJson(zodActions)),
     'cli-tree.json 过期——运行 pnpm gen:api 重新生成',
   );
 });

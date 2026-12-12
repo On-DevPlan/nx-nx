@@ -32,6 +32,20 @@ node bin/{{letters}}.mjs skill install --all   # 一次装全部 skill（与 nam
 
 加 `--json` 可获取机器可读输出（错误时同样输出 JSON）。
 
+## 记不住命令时：三级 help
+
+`help` 与 `--help` 同义，按「模块 → 命令 → 参数」逐层展开，默认只给下一层的入口：
+
+```bash
+node bin/{{letters}}.mjs help               # L1 概览：有哪些模块、怎么往下钻
+node bin/{{letters}}.mjs help home          # L2 模块：该模块的命令签名
+node bin/{{letters}}.mjs help greet         # L3 单条：参数/选项表（同 greet --help）
+node bin/{{letters}}.mjs help --all         # 全表，供 grep 或一次性浏览
+```
+
+`<模块> --help` / `<命令> --help` 与上面等价；`help skill install` 与
+`skill install --help` 也是同一份渲染。
+
 ## 端口与浏览器
 
 - `serve` 端口被占时不会报错：上面已经是本项目的服务就**直接打开它**（不重复启动），

@@ -14,6 +14,21 @@ src/modules/<域>/actions/<名>.ts   ← 必须有：声明 + 契约 + 实现（
 清单由 `scripts/gen-actions.mjs` 扫 `actions/` 目录生成到
 `actions/_manifest.generated.ts`；模块 index.ts 用它装配，不手工列举类。
 
+## help 是派生的，不用手写
+
+`src/runtime/help.ts` 把命令表渲染成三级渐进披露，`<命令> --help` 与
+`help <命令>` 是同一份渲染：
+
+| 层 | 入口 | 内容 |
+| --- | --- | --- |
+| L1 概览 | `help` / `--help` | 模块 + 条数 + 上手，不展开命令表 |
+| L2 模块 | `help home` / `home --help` | 该模块的命令签名（brief） |
+| L3 单条 | `help greet` / `greet --help` | 参数表 + 选项表 + 别名 + 路由 + 同组 |
+
+加 action 时**只写声明**，help 自动跟上：`summary` 进 L1/L2，
+`.describe()` 进 L3 的「选项:」段，`args` 决定 L2 签名里的位置参数。
+因此字段描述纪律不只是给 Swagger——help 的单条详情也直接消费它。
+
 ## 骨架（照抄这个形状）
 
 ```ts

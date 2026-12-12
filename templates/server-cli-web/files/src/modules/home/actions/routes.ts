@@ -5,7 +5,6 @@
 import { z } from 'zod';
 import { action } from '../../../runtime/action-decorator.js';
 import { ActionBase, type ActionInput } from '../../../runtime/action-base.js';
-import { commandEntry } from '../../../runtime/help.js';
 
 /** home.routes 的入参契约（无参数）。 */
 const input = z.object({});
@@ -28,7 +27,7 @@ export class RoutesAction extends ActionBase<typeof input> {
   })
   override async run(_ctx: ActionInput<this['_input']>) {
     const { cliApp } = await import('../../../runtime/cli.js');
-    const table = cliApp.commands.map(commandEntry);
+    const table = cliApp.entries;
     return {
       status: 'ok' as const,
       count: table.length,

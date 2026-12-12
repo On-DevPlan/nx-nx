@@ -66,7 +66,7 @@ const BUILTINS: AnyCommand[] = [
     summary: '显示帮助：概览 / 模块 / 单条命令（--all 看全表）',
     // 主题声明成 rest：`help template create` 与 `help template.create` 都要认，
     // 单个位置参数接不住两段。
-    args: [{ name: 'topic', required: false, rest: true }],
+    args: [{ name: 'topic', required: false, rest: true, desc: '模块名 / 命令组 / 命令路径（如 template create）' }],
     flags: { all: { type: 'boolean', hint: '打印全部命令' } },
     // 走标准 action 形态：--json 时 emit 会序列化返回的条目，
     // 于是 `help --json` 输出的是可解析的命令表而非帮助文本
@@ -296,6 +296,65 @@ export async function runCli(argv: string[]): Promise<void> {
     target = rest.slice(1);
   }
 
+  // `--help` 是求助 flag 而非命令参数：任意位置摘掉（顶层 / 组级 / 命令级三处入口）。
+  // 与 `help [主题…]` 同义——`nx-nx template --help` ≡ `nx-nx help template`，
+  // `nx-nx template create --help` ≡ `nx-nx help template create`。
+  //
+  // 只认 `--` 分隔符**之前**的 `--help`：之后是位置参数（脚本正文/参数里写
+  // `--help` 很常见），把它当求助 flag 会让 `script run x -- --help` 跑成帮助。
+  const sep = target.indexOf('--');
+  const head = sep < 0 ? target : target.slice(0, sep);
+  let wantHelp = false;
+  let helpAll = false;
+
+  // 只有「不是别的 flag 的值」的 --help 才是求助：`setting set --key --help` 里的
+  // --help 是 --key 的值，按求助处理会让用户拿不到缺值报错。`--key=--help` 与
+  // `-- --help` 本来就安全（前者不是独立 token，后者在分隔符之后）。
+  const preHit = resolveCommand(target);
+  const valueFlags = new Set(
+    Object.entries(preHit?.cmd.flags ?? {})
+      .filter(([, spec]) => (spec.type || 'string') !== 'boolean')
+      .map(([name]) => name),
+  );
+  const isFlagValue = (i: number): boolean => {
+    const prev = head[i - 1];
+    if (prev === undefined || !prev.startsWith('--') || prev === '--' || prev.includes('=')) return false;
+    return valueFlags.has(prev.slice(2));
+  };
+  const helpAt = head.findIndex((t, i) => t === '--help' && !isFlagValue(i));
+  if (helpAt >= 0) {
+    wantHelp = true;
+    // `--all` 与 `--help` 组合（`template --help --all`）时是全表范围，不是主题词。
+    const allAt = head.findIndex((t, i) => t === '--all' && !isFlagValue(i));
+    helpAll = allAt >= 0;
+    target = [...target.filter((t, i) => {
+      if (i >= head.length) return true;
+      if (i === helpAt) return false;
+      if (helpAll && i === allAt) return false;
+      return true;
+    })];
+  }
+  // `nx-nx template help` 与 `nx-nx template --help` 同义：末尾的 help 只有在
+  // 前面解析不出完整命令时才当求助词——否则 `greet help` 里的 help 是位置参数。
+  // 例外：命中的命令**不收任何位置参数**时（version 这类），help 不可能是它的
+  // 参数，按求助处理——`nx-nx version help` 与 `version --help` 同义。
+  if (!wantHelp && target.length > 1 && target[target.length - 1] === 'help') {
+    const hit = resolveCommand(target);
+    const takesPositional = hit ? (hit.cmd.args || []).length > 0 : true;
+    if (!hit || !takesPositional) {
+      wantHelp = true;
+      target = target.slice(0, -1);
+    }
+  }
+
+  if (wantHelp) {
+    // `nx-nx help template --help` 与 `nx-nx template --help` 同义：开头的 help
+    // 是入口词而不是主题。单段 `help --help` 不剥——那是 help 命令自己的帮助。
+    const topic = target.length >= 2 && target[0] === 'help' ? target.slice(1) : target;
+    printHelpTopic(topic, json, helpAll);
+    return;
+  }
+
   const hit = resolveCommand(target);
 
   // 无参数、或只有全局 flag：显示帮助（与历史行为一致，退出码 0）
@@ -322,11 +381,7 @@ export async function runCli(argv: string[]): Promise<void> {
   const { cmd, rest: tail } = hit;
 
   try {
-    if (tail.includes('--help')) {
-      printCommandHelp(entryOf(cmd), ALL_COMMANDS.map(entryOf));
-      return;
-    }
-
+    // `--help` 已在上面统一处理；这里只剩正常执行。
     // 向导模式：先补齐参数，再走**完全相同的**执行通道（同一份 applySpec/run/render）。
     if (viaWizard) {
       await runWizard(cmd, tail, json);
@@ -362,6 +417,28 @@ export async function runCli(argv: string[]): Promise<void> {
     // CLI 是一次性进程：常驻空间会话用完就收（serve 才会一直留着）。
     const { closeAllSpaceSessions } = await import('../core/service/space-session.js');
     closeAllSpaceSessions();
+  }
+}
+
+// `--help` 的统一出口：主题空 = 概览；命中完整命令 = 单条详情；
+// 否则按模块 / 命令组 / action id 过滤成列表。与 `help [主题…]` 走同一份渲染。
+function printHelpTopic(target: readonly string[], json: boolean, all = false): void {
+  const entries = ALL_COMMANDS.map(entryOf);
+  if (!target.length) {
+    console.log(renderHelp(entries, all ? { all: true } : { overview: true }));
+    return;
+  }
+  try {
+    // `--all` 时即使主题命中单条命令也给全表——用户已经明说要全表了。
+    const hit = all ? null : resolveCommand([...target]);
+    if (hit) {
+      printCommandHelp(entryOf(hit.cmd), entries);
+      return;
+    }
+    const label = target.join(' ');
+    console.log(renderHelp(helpEntries(label, entries), { all, label, pool: entries }));
+  } catch (err) {
+    fail(err, json);
   }
 }
 

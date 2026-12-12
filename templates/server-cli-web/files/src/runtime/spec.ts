@@ -27,12 +27,17 @@ export function usageOf(action: { cli?: unknown; fields?: readonly FieldDesc[]; 
 
   // 位置参数按 args 顺序、其余按字段种类给占位符。
   // 枚举字段展开成 <a|b>，布尔字段不带值占位（裸 --flag）。
-  for (const f of fields.filter((x) => x.positional)) {
+  // restArg 字段本身在 args 里也是位置参数，但它由下面那行单独渲染成 `<x...>`，
+  // 两个循环都要跳过它——否则同一次声明会渲染两遍。
+  for (const f of fields.filter((x) => x.positional && x.name !== action.restArg)) {
     parts.push(f.required ? `<${f.name}>` : `[${f.name}]`);
   }
   // 尾部收参：剩余全部位置参数收进 restArg 字段（schema 里是数组）
-  if (action.restArg) parts.push(`<${action.restArg}...>`);
-  for (const f of fields.filter((x) => !x.positional)) {
+  if (action.restArg) {
+    const f = fields.find((x) => x.name === action.restArg);
+    parts.push(f && !f.required ? `[${action.restArg}...]` : `<${action.restArg}...>`);
+  }
+  for (const f of fields.filter((x) => !x.positional && x.name !== action.restArg)) {
     if (f.kind === 'boolean') {
       parts.push(f.required ? `--${f.name}` : `[--${f.name}]`);
       continue;

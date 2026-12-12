@@ -24,6 +24,9 @@
 - **跨域支持**：标准 CORS 头与 OPTIONS 预检；`serve --allow-origin <来源>` 收紧来源。
 - **命令行别名**：一条命令支持多个路径（如 `events` 与 `watch`），帮助里列出别名。
 - **行数门禁**：`pnpm check:lines` —— ≤600 干净 / 601-800 必须登记 / >800 严禁。
+- **三级 help**：`help` 与 `--help` 同义，按「概览 → 模块 → 单条」逐层披露；
+  `help <模块>` / `<模块> --help` / `help <命令>` / `<命令> --help` 落到同一份渲染，
+  `help --all` 保留全表供 grep。单条详情逐字段展开 `.describe()` 的说明。
 - 初始骨架：TypeScript 版骨架，自带编译期类型安全系统（由 nx-nx 的 `server-cli-web` 模板生成）。
 - 前端真实路由树：`src/web/frontend/routes/<名>.ts` 一页一份路由声明 + `pages/<名>/index.tsx` 页面本体，路由由 `import.meta.glob` 自动发现；加页面不需要改任何全局文件。
 - 可插拔布局壳：`app/shells/` 下每个壳是一个文件，`app/layouts.ts` 加一行即可；出厂只登记左侧栏壳（默认），页面 `route.ts` 用 `layout` 字段选择别的壳。特殊版式不再需要重写面板。

@@ -67,11 +67,15 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 ### 记不住命令时：三级 help
 
 ```bash
-nx-nx help                  # 有哪些模块、怎么往下钻
-nx-nx help template         # 该模块的命令签名
+nx-nx help                  # 有哪些模块、怎么往下钻（同 nx-nx --help）
+nx-nx help template         # 该模块的命令签名（同 nx-nx template --help）
 nx-nx help template create  # 单条命令的参数/选项表（同 nx-nx template create --help）
 nx-nx help --all            # 全表，供 grep 或一次性浏览
 ```
+
+`help` 与 `--help` 同义；`<模块> --help` / `<命令> --help` 与上面对应两层等价。
+**`server-cli-web` 模板生成的 CLI 走同一套**——`{{name}} help`、`{{name}} help home`、
+`{{name}} greet --help` 都能用，加 action 时只写声明，帮助自动跟上。
 
 三层全部由 action 声明派生，命令增删后帮助自动跟上，不存在需要同步的文档。
 

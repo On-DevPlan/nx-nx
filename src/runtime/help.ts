@@ -10,6 +10,7 @@
 // 列表里用 brief（签名，flag 只留必填的）而不是完整 usage：
 // 后者带 hint，`script create` 一条就有 150 列，会把整张表的说明列推到屏幕外。
 import { APP_NAME, STORE_ENV, storePathFromEnv } from '../core/paths.js';
+import { notFound } from '../core/errors/index.js';
 import { cliPathsOf, usageOf, argSpecsOf, flagSpecsOf } from './spec.js';
 import type { ActionShape, FlagSpec } from './types/action.js';
 
@@ -17,6 +18,8 @@ export interface EntryArg {
   name: string;
   required: boolean;
   rest?: boolean;
+  /** 字段说明（schema 上的 .describe()）：单条详情的「参数:」段从这里派生。 */
+  desc?: string;
 }
 
 export interface EntryFlag extends FlagSpec {
@@ -168,6 +171,11 @@ export function helpEntries(topic: unknown, all: CommandEntry[]): CommandEntry[]
   const byRoot = all.filter((e) => e.command.split(' ')[1] === t);
   if (byRoot.length) return byRoot;
 
+  // 别名也是「命令的名字」：`help watch` 应当命中 events（watch 是它的别名），
+  // 否则用户敲对了别名却被告知「未知帮助主题」。
+  const byAlias = all.filter((e) => e.aliases.some((a) => a === APP_NAME + ' ' + t));
+  if (byAlias.length) return byAlias;
+
   const byId = all.filter((e) => e.id === t);
   if (byId.length) return byId;
 
@@ -177,7 +185,9 @@ export function helpEntries(topic: unknown, all: CommandEntry[]): CommandEntry[]
     .slice(0, 4)
     .join(' / ');
   const topics = [...new Set(all.map((e) => e.module))].join(', ');
-  throw new Error(`未知帮助主题: ${t}（可用模块: ${topics}；或命令组如 ${groups}）`);
+  // 主题写错是用户输入问题，不是内部故障：NOT_FOUND 让 agent 能按 code 分支，
+  // 而不是拿到一个笼统的 INTERNAL 去猜。
+  throw notFound(`未知帮助主题: ${t}（可用模块: ${topics}；或命令组如 ${groups}）`);
 }
 
 // ---- 渲染 ----
@@ -194,7 +204,7 @@ export interface RenderOptions {
 }
 
 export function renderHelp(entries: CommandEntry[], opts: RenderOptions = {}): string {
-  if (opts.all) return renderAll(entries);
+  if (opts.all) return renderAll(entries, opts.label);
   if (opts.overview) return renderOverview(entries);
   if (entries.length === 1) return renderCommandDetail(entries[0]!, opts.pool);
   return renderGroup(entries, opts.label);
@@ -273,8 +283,10 @@ function renderGroup(entries: CommandEntry[], label?: string): string {
   return lines.join('\n');
 }
 
-function renderAll(entries: CommandEntry[]): string {
-  const lines: string[] = [`${APP_NAME} 全部命令（${entries.length} 条）`, ''];
+function renderAll(entries: CommandEntry[], label?: string): string {
+  // 带主题时（`help template --all`）说清是全表的**过滤子集**，别让人以为只有 6 条命令。
+  const scope = label ? `（${label} 的全部 ${entries.length} 条）` : `（${entries.length} 条）`;
+  const lines: string[] = [`${APP_NAME} 全部命令${scope}`, ''];
   for (const [mod, list] of groupByModule(entries)) {
     const title = list[0]?.moduleTitle;
     lines.push(`${mod}${title ? ' · ' + title : ''}:`);
@@ -316,11 +328,17 @@ export function renderCommandDetail(e: CommandEntry, pool?: readonly CommandEntr
     pushRows(
       lines,
       e.args.map(
-        (a) =>
-          [
-            a.rest ? `<${a.name}...>` : a.required ? `<${a.name}>` : `[${a.name}]`,
-            a.rest ? '必填，可多个' : a.required ? '必填' : '可选',
-          ] as const,
+        (a) => {
+          const label = a.rest ? `${a.name}...` : a.name;
+          const note = a.rest
+            ? a.required
+              ? '必填，可多个'
+              : '可选，可多个'
+            : a.required
+              ? '必填'
+              : '可选';
+          return [a.required ? `<${label}>` : `[${label}]`, a.desc ? `${note} · ${a.desc}` : note] as const;
+        },
       ),
       24,
     );
