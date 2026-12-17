@@ -68,11 +68,15 @@ CLI 报告与面板看板都会标出来，例如 `无头（headless）（overri
 面板「浏览器」页运行按钮左侧是「跟随默认 / 无头 / 有头」开关：只影响本面板的运行，
 选择持久化在 localStorage；「跟随默认」的 tooltip 会显示服务端当前模式与来源。
 
-## 3. 内置案例：rivexport-convert（YAML）
+## 3. 内置工作流示例：rivexport-convert / rivexport-dispatch（YAML）
 
-打开 <https://rivexport.ltd/> → `probe` 判断是否未登录 → 未登录则填邮箱并点「进入」 →
-等 `input[type=file][accept=".rev"]` 出现 → 上传 `D:/tmp/export/sand-fill.rev` →
-点 `button:has-text('转换')` 后**立即结束**（不等转换成功/失败）。
+这两个是编排案例 `rivexport`（A07）用到的浏览器节点资源：
+
+- `rivexport-convert`：打开 <https://rivexport.ltd/> → `probe` 判断是否未登录 → 未登录则填邮箱并点「进入」 →
+  等 `input[type=file][accept=".rev"]` 出现 → 上传 `{{revFile}}` →
+  点 `button:has-text('转换')` 后**立即结束**（不等转换成功/失败，半自动/观察用）。
+- `rivexport-dispatch`：在 convert 的基础上继续等任务行出现文字为「下载」的按钮 →
+  点击并触发下载到 `{{rivFile}}`（完整链，`nx-nx orchestrate run --name rivexport` 的节点 2）。
 
 ```bash
 nx-nx browser run --name rivexport-convert

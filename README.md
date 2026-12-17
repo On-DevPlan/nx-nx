@@ -61,8 +61,7 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx js sandbox <名\|--code 片段> [--panel 面板] [--args a,b]` | 在沙箱（QuickJS 虚拟机）里跑短脚本：无 fs / 无网络，产出变量堆 |
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
 | `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排，可切有头/无头） |
-| `nx-nx orchestrate [op] [--name <名>] [--text <JSON>\|--file <路径>]` | 工作流编排：list / resources / show / validate / save / remove / run（脚本 + 浏览器节点连成单链） |
-| `nx-nx rivexport [op] [--project <目录>] [--out-dir <目录>] [--email <邮箱>]` | 一条命令：build 当前 rive 项目为 .rev，浏览器上传/转换/下载 .riv 到 output |
+| `nx-nx orchestrate [op] [--name <名>] [--text <JSON>\|--file <路径>]` | 工作流编排：list / resources / show / validate / save / remove / run（脚本 + 浏览器节点连成单链；含内置业务案例 `rivexport`） |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
@@ -148,6 +147,9 @@ nx-nx js runs --limit 10
 | 进程 | `run(cmd, args)` `sh(cmdLine)` `which(bin)` |
 | 系统 | `homeDir` `tmpDir` `cwd` `absPath` `env` `setEnv` `sleep` `now` `parseArgs` |
 | 输出 | `log` `ok` `warn` `fail` `heading` `table` |
+
+内置脚本还有 `rivexport-build`（把 rive 项目构建成 `.rev`）与 `rivexport-check`（校验
+`output/` 里的 `.rev` + `.riv`），它们是编排案例 `rivexport` 的脚本节点。
 
 内置脚本 `sync-nx-skills`：把一批 nx 项目的随包 skill 强制覆盖安装到本机 skill 目录
 （模板固定 → skill 文档改完，一条命令全量刷新）。**自己装，不借各项目的 bin**——
@@ -454,8 +456,9 @@ nx-nx browser run --name rivexport-convert --headed  # 有头：弹出窗口，�
 流程 YAML 里的 `config.headless` 是**作者给该流程的默认值**，上面三者没写时才生效；
 最终使用哪个模式会写进报告（`无头（override）`、`有头（env）` 这种），面板步骤看板同样标出来。
 
-内置流程 `rivexport-convert`（YAML）打开 <https://rivexport.ltd/>，未登录时用邮箱登录，
-上传 `D:/tmp/export/sand-fill.rev` 并点击「转换」——只到点击，不等转换结果。
+内置流程 `rivexport-convert` / `rivexport-dispatch`（YAML）是编排案例 `rivexport` 的浏览器节点资源：
+打开 <https://rivexport.ltd/>，未登录时用邮箱登录，上传 `{{revFile}}` 并点击「转换」；
+`convert` 只到点击，`dispatch` 继续等任务行出现「下载」按钮并下载 `.riv` 到 `{{rivFile}}`。
 登录态靠 `session` 指定的持久化用户目录保留（落在 `~/.nx-nx/browser/sessions/`）。
 
 **面板「浏览器」页**是这份 YAML 的可视化看板：左侧工作流列表，中间「步骤看板」
@@ -535,23 +538,24 @@ SVG 连线），右「节点配置」（脚本参数 / 浏览器变量覆盖 / �
 
 一个编排就是一个 JSON 文件：`$NX_NX_HOME/orchestrations/<name>.json`（默认 `~/.nx-nx/`）。
 节点只**引用**资源（脚本名 / 工作流名），不复制实现——资源改了，下次运行自动生效。
-执行器只支持**单链**：分支/并行请写进脚本。详细契约见 `assets/nx-nx/references/A06-orchestrate.md`。
+执行器只支持**单链**：分支/并行请写进脚本。编排可带流程级 `vars`（`{{name}}` 插值到脚本参数与
+浏览器 vars），内置 `{{cwd}}` / `{{project}}` 两个变量。
 
-## 一条命令分发 Rive 项目（`rivexport`）
+随包还带一组**内置业务案例**（`assets/orchestrate/cases/<name>.json`，纯数据不是模块）：
+`orchestrate list` 并列显示并标 `[内置案例]`，`run` 可直接跑；同名 `save` 生成用户副本，
+内置案例本身不可删除。详细契约见 `assets/nx-nx/references/A06-orchestrate.md`。
 
-本机有 rive CLI 时，一条命令完成「构建 `.rev` → 浏览器上传 rivexport.ltd → 点转换」：
+## 业务案例：Rive 项目一键分发（`rivexport`）
+
+「脚本 + 浏览器 + 编排」底座上的一个内置业务案例，不是独立模块。在 rive 项目目录里执行：
 
 ```bash
-nx-nx rivexport                                   # cwd 就是 rive 项目，产物落 ./output/
-nx-nx rivexport --out-dir D:/dist --email me@example.com --headed
-nx-nx rivexport build                             # 只构建
-nx-nx rivexport upload --rev D:/tmp/my.rev        # 只上传
-nx-nx rivexport doctor                            # 自检 rive / Playwright / 会话 / 目录
+nx-nx orchestrate run --name rivexport
 ```
 
-构建走 `rive <项目> --rev=<路径>`（导出需要 `rive login` 的登录态）；上传/转换/下载走浏览器
-工作流 `rivexport-dispatch`（未登录时填邮箱进入 → 上传 → 点转换 → 等结果 → 下载 `.riv`）。
-跑完 `<cwd>/output/` 里同时有 `<项目名>.rev` 与 `<项目名>.riv`。邮箱用 `--email` / `RIVEXPORT_EMAIL` /
-`~/.nx-nx/rivexport.json` 提供，**不接受密码参数、不把账号写进仓库**；登录态靠浏览器会话目录保留。
-详见 `assets/nx-nx/references/A07-rivexport.md`。
+编排是单链 3 节点：`rivexport-build` 脚本（`rive <cwd> --rev=<cwd>/output/<项目名>.rev`，需要
+`rive login` 登录态）→ `rivexport-dispatch` 浏览器工作流（未登录填邮箱进入 → 上传 → 点转换 →
+等结果 → 下载 `.riv`）→ `rivexport-check` 脚本（确认 `output/` 里 `.rev` 与 `.riv` 都在且非空）。
+跑完 `<cwd>/output/` 里同时有 `<项目名>.rev` 与 `<项目名>.riv`。面板「编排」页选中内置案例
+`rivexport` 也能直接看/改/运行。详见 `assets/nx-nx/references/A07-rivexport.md`。
 

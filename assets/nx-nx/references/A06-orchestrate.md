@@ -8,7 +8,7 @@
 
 | 场景 | 命令 |
 | --- | --- |
-| 看有哪些编排 | `nx-nx orchestrate list` |
+| 看有哪些编排（用户编排 + 内置案例） | `nx-nx orchestrate list` |
 | 看有哪些节点资源 | `nx-nx orchestrate resources` |
 | 看流程原文 | `nx-nx orchestrate show --name <名>` |
 | 只校验结构与链路 | `nx-nx orchestrate validate --name <名>` |
@@ -27,6 +27,41 @@
 
 **资源不复制进编排**：脚本或工作流改了，编排下次运行自动用新版。
 编排文件里只有「用哪个资源 + 放在画布哪里 + 参数」。
+
+## 1.5 内置业务案例（数据，不是模块）
+
+随包分发一组**业务案例**：`assets/orchestrate/cases/<name>.json`，就是普通的编排 JSON，
+没有专属模块代码。目前有 `rivexport`（脚本构建 `.rev` → 浏览器上传/转换/下载 `.riv` →
+脚本校验产物，见 A07）。
+
+- `orchestrate list` 把它们列在用户编排之后并标 `[内置案例]`；面板里带「内置案例」标签。
+- `show` / `validate` / `run` 按名字查找：用户目录 `$NX_NX_HOME/orchestrations/<name>.json`
+  优先，找不到再回退到内置案例。
+- 同名 `save` 会写入用户目录（生成你的副本，内置案例仍只读）；删除用户副本后又回退到内置。
+- 内置案例本身不可 `remove`（报「内置案例不可删除」）。
+
+## 1.6 流程变量与内置变量
+
+编排可带流程级 `vars`，节点里的脚本参数与浏览器 `vars` 都用 `{{name}}` 插值：
+
+```json
+{
+  "vars": {
+    "outDir": "{{cwd}}/output",
+    "revFile": "{{outDir}}/{{project}}.rev"
+  },
+  "nodes": [
+    { "id": "n1", "type": "script", "config": { "script": "rivexport-build",
+      "args": ["--project={{cwd}}", "--out-dir={{outDir}}"] } },
+    { "id": "n2", "type": "browser", "config": { "workflow": "rivexport-dispatch",
+      "vars": { "revFile": "{{revFile}}" } } }
+  ]
+}
+```
+
+- 内置变量：`cwd`（本次运行的当前目录，正斜杠）、`project`（cwd 的目录名）。
+- `vars` 按声明顺序展开：后面的项可以引用前面的项（`revFile` 引用 `outDir`）。
+- 因此同一份编排在任意目录都能跑；`{{cwd}}` 在 `orchestrate run` 的 cwd 上解析。
 
 ## 2. 数据结构
 
@@ -61,7 +96,7 @@
 - 需要分支 / 并行：写进脚本里。画布不假装支持 DAG。
 
 编排存放在数据目录：`$NX_NX_HOME/orchestrations/<name>.json`（默认 `~/.nx-nx/`）。
-一个编排一个文件，方便备份、进 git、手改。
+一个编排一个文件，方便备份、进 git、手改。内置业务案例在 `assets/orchestrate/cases/`。
 
 ## 3. 执行语义
 

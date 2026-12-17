@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "name": "rivexport",
+  "description": "Rive 项目 → .rev → 上传 rivexport.ltd → 转换 → 下载 .riv 到 ./output/",
+  "vars": {
+    "outDir": "{{cwd}}/output",
+    "revFile": "{{outDir}}/{{project}}.rev",
+    "rivFile": "{{outDir}}/{{project}}.riv"
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "type": "script",
+      "title": "构建 .rev（rive CLI）",
+      "x": 40,
+      "y": 28,
+      "config": {
+        "script": "rivexport-build",
+        "args": ["--project={{cwd}}", "--out-dir={{outDir}}"]
+      }
+    },
+    {
+      "id": "n2",
+      "type": "browser",
+      "title": "上传 → 转换 → 下载 .riv",
+      "x": 40,
+      "y": 144,
+      "config": {
+        "workflow": "rivexport-dispatch",
+        "vars": {
+          "revFile": "{{revFile}}",
+          "rivFile": "{{rivFile}}"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "type": "script",
+      "title": "校验产物（.rev + .riv）",
+      "x": 40,
+      "y": 260,
+      "config": {
+        "script": "rivexport-check",
+        "args": ["--project={{cwd}}", "--out-dir={{outDir}}"]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "n1", "to": "n2" },
+    { "from": "n2", "to": "n3" }
+  ]
+}

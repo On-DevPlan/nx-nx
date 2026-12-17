@@ -50,6 +50,7 @@ export type DispatchResult =
       path: string;
       text: string;
       flow: Orchestration;
+      builtin?: boolean;
     }
   | {
       op: 'validate';
@@ -117,8 +118,8 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
     case 'resources':
       return { op: 'resources', ok: true, resources: resources() };
     case 'show': {
-      const { flow, path, text } = loadOrchestration(ref.name);
-      return { op: 'show', ok: true, name: flow.name, path, text, flow };
+      const { flow, path, text, builtin } = loadOrchestration(ref.name);
+      return { op: 'show', ok: true, name: flow.name, path, text, flow, ...(builtin ? { builtin: true } : {}) };
     }
     case 'validate': {
       try {
@@ -172,7 +173,8 @@ export function render(r: DispatchResult): string {
       if (!r.items.length) return '（暂无编排；用 orchestrate save --name <名> --file <json> 新建）';
       return r.items
         .map((f) => {
-          const head = `  ${f.name.padEnd(24)} ${f.nodeCount} 节点 / ${f.edgeCount} 连线`;
+          const tag = f.builtin ? ' [内置案例]' : '';
+          const head = `  ${(f.name + tag).padEnd(24)} ${f.nodeCount} 节点 / ${f.edgeCount} 连线`;
           if (f.error) return `${head}  ✘ ${f.error}`;
           return f.description ? `${head}  — ${f.description}` : head;
         })

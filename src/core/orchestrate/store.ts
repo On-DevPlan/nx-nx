@@ -2,15 +2,37 @@
 //
 // 为什么不做进通用 store：编排是「用户资产」，一条命令一个文件才方便备份 / 进 git /
 // 手工改；通用 store 是单文件，混进去会让编排冲突时整份数据都回滚。
+//
+// 另有一层**内置业务案例**（assets/orchestrate/cases/<name>.json）：只是编排数据，
+// 不是模块代码——列表里并列展示，load/run 在用户目录找不到同名文件时回退到它；
+// 用户保存同名编排即覆盖（生成自己的副本），内置案例本身不可删除。
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { badInput, notFound } from '../errors/index.js';
 import { assertFlowName, parseOrchestration, type Orchestration } from './schema.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
 
 export function orchestrationsDir(): string {
   const home = process.env.NX_NX_HOME ?? join(homedir(), '.nx-nx');
   return join(home, 'orchestrations');
+}
+
+/** 内置业务案例目录：assets/orchestrate/cases（随包分发的编排数据）。 */
+export function casesDir(): string {
+  const envDir = process.env.NX_NX_ORCH_CASES;
+  if (envDir) {
+    const abs = isAbsolute(envDir) ? envDir : resolve(process.cwd(), envDir);
+    if (existsSync(abs)) return abs;
+  }
+  const candidates = [
+    join(HERE, '..', '..', '..', 'assets', 'orchestrate', 'cases'),
+    join(process.cwd(), 'assets', 'orchestrate', 'cases'),
+  ];
+  for (const c of candidates) if (existsSync(c)) return c;
+  return candidates[0]!;
 }
 
 function fileOf(name: unknown): string {
@@ -23,17 +45,19 @@ export interface FlowSummary {
   nodeCount: number;
   edgeCount: number;
   updatedAt: number;
+  /** 来自 assets/orchestrate/cases（随包分发的业务案例，只读） */
+  builtin?: boolean;
   error?: string;
 }
 
-export function listOrchestrations(): FlowSummary[] {
-  const dir = orchestrationsDir();
+function listDirFlows(dir: string, builtin: boolean): FlowSummary[] {
   if (!existsSync(dir)) return [];
   const items: FlowSummary[] = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
     const name = f.slice(0, -'.json'.length);
     const path = join(dir, f);
-    const updatedAt = statSync(path).mtimeMs;
+    const updatedAt = builtin ? 0 : statSync(path).mtimeMs;
+    const tag = builtin ? { builtin: true } : {};
     try {
       const { flow } = parseOrchestration(JSON.parse(readFileSync(path, 'utf8')));
       items.push({
@@ -42,6 +66,7 @@ export function listOrchestrations(): FlowSummary[] {
         nodeCount: flow.nodes.length,
         edgeCount: flow.edges.length,
         updatedAt,
+        ...tag,
       });
     } catch (err) {
       items.push({
@@ -50,16 +75,24 @@ export function listOrchestrations(): FlowSummary[] {
         nodeCount: 0,
         edgeCount: 0,
         updatedAt,
+        ...tag,
         error: (err as Error).message,
       });
     }
   }
-  return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  return items;
 }
 
-export function loadOrchestration(name: unknown): { flow: Orchestration; path: string; text: string } {
-  const path = fileOf(name);
-  if (!existsSync(path)) throw notFound(`编排不存在: ${String(name)}（${path}）`);
+export function listOrchestrations(): FlowSummary[] {
+  const user = listDirFlows(orchestrationsDir(), false).sort((a, b) => b.updatedAt - a.updatedAt);
+  const taken = new Set(user.map((f) => f.name));
+  const builtin = listDirFlows(casesDir(), true)
+    .filter((f) => !taken.has(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return [...user, ...builtin];
+}
+
+function readFlowFile(path: string, builtin: boolean): { flow: Orchestration; path: string; text: string; builtin?: boolean } {
   const text = readFileSync(path, 'utf8');
   let raw: unknown;
   try {
@@ -68,7 +101,16 @@ export function loadOrchestration(name: unknown): { flow: Orchestration; path: s
     throw badInput(`编排 JSON 解析失败: ${path}（${(err as Error).message}）`);
   }
   const { flow } = parseOrchestration(raw);
-  return { flow, path, text };
+  return builtin ? { flow, path, text, builtin: true } : { flow, path, text };
+}
+
+export function loadOrchestration(name: unknown): { flow: Orchestration; path: string; text: string; builtin?: boolean } {
+  const safe = assertFlowName(name);
+  const userPath = fileOf(safe);
+  if (existsSync(userPath)) return readFlowFile(userPath, false);
+  const builtinPath = join(casesDir(), safe + '.json');
+  if (existsSync(builtinPath)) return readFlowFile(builtinPath, true);
+  throw notFound(`编排不存在: ${String(name)}（用户编排 ${userPath}；内置案例 ${builtinPath}）`);
 }
 
 /**
@@ -93,9 +135,15 @@ export function saveOrchestration(name: unknown, input: unknown): { flow: Orches
 export function removeOrchestration(name: unknown): { name: string; path: string } {
   const safe = assertFlowName(name);
   const path = fileOf(safe);
-  if (!existsSync(path)) throw notFound(`编排不存在: ${safe}`);
-  rmSync(path);
-  return { name: safe, path };
+  if (existsSync(path)) {
+    rmSync(path);
+    return { name: safe, path };
+  }
+  const builtinPath = join(casesDir(), safe + '.json');
+  if (existsSync(builtinPath)) {
+    throw badInput(`内置案例不可删除: ${safe}（可另存为其他名字后再改）`);
+  }
+  throw notFound(`编排不存在: ${safe}`);
 }
 
 /** 由正文解析（CLI --text / 面板传入 JSON）——顺带得到执行顺序。 */

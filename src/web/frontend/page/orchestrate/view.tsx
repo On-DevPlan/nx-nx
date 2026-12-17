@@ -133,7 +133,7 @@ export default function OrchestrateView() {
     if (!name) return;
     setErr('');
     try {
-      const body: Orchestration = { version: 1, name, description: '', nodes: [], edges: [] };
+      const body: Orchestration = { version: 1, name, description: '', vars: {}, nodes: [], edges: [] };
       await client['orchestrate.run']({ op: 'save', name, text: JSON.stringify(body) });
       setNewName('');
       setSel(name);
@@ -188,6 +188,7 @@ export default function OrchestrateView() {
   };
 
   const order = useMemo(() => (flow ? chainOf(flow) : []), [flow]);
+  const selBuiltin = useMemo(() => Boolean(flows.find((f) => f.name === sel)?.builtin), [flows, sel]);
   const runById = useMemo(
     () => new Map<string, NodeRun>((runRes?.nodes ?? []).map((n) => [n.id, n])),
     [runRes],
@@ -224,7 +225,14 @@ export default function OrchestrateView() {
             className={'tpl-item' + (f.name === sel ? ' active' : '')}
             onClick={() => setSel(f.name)}
           >
-            <div className="tpl-name">{f.name}</div>
+            <div className="tpl-name">
+              {f.name}
+              {f.builtin && (
+                <Tag color="gold" style={{ marginLeft: 6 }}>
+                  内置案例
+                </Tag>
+              )}
+            </div>
             <div className="tpl-desc muted">{f.error ? `✘ ${f.error}` : f.description || '（无描述）'}</div>
             <div className="muted oc-flow-meta">
               {f.nodeCount} 节点 · {f.edgeCount} 连线
@@ -333,10 +341,16 @@ export default function OrchestrateView() {
               title="删除这个编排？"
               okText="删除"
               cancelText="取消"
-              disabled={!flow}
+              disabled={!flow || selBuiltin}
               onConfirm={() => void removeFlow()}
             >
-              <Button size="small" danger icon={<DeleteOutlined />} disabled={!flow} />
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                disabled={!flow || selBuiltin}
+                title={selBuiltin ? '内置案例不可删除（保存后成为你的副本）' : undefined}
+              />
             </Popconfirm>
           </Space>
         }

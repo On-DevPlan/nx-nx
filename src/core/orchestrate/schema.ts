@@ -59,6 +59,12 @@ export const orchestrationSchema = z.object({
   version: z.literal(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  /**
+   * 流程级变量：节点里的脚本参数 / 浏览器 vars 用 {{name}} 引用。
+   * 内置 cwd（本次运行的当前目录）与 project（cwd 的目录名）无需声明；
+   * 声明项按顺序展开，后面的项可以引用前面的项（如 revFile 引用 outDir）。
+   */
+  vars: z.record(z.string(), z.string()).default({}),
   nodes: z.array(orchestrationNodeSchema).default([]),
   edges: z.array(orchestrationEdgeSchema).default([]),
 });

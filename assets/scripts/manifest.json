@@ -5,6 +5,18 @@
       "description": "批量把各 nx 项目的随包 skill 强制覆盖安装到本机 skill 目录",
       "usage": "nx-nx script run sync-nx-skills --root <扫描根目录> [--to <安装目录>] [--depth <层数>] [--filter <子串>] [--dry]",
       "notes": "自己装：按固定规则直接拷贝并渲染 {{PROJECT_ROOT}} / {{NX_NX_ROOT}}，不调用各项目的 bin、不起额外子进程。"
+    },
+    {
+      "name": "rivexport-build",
+      "description": "把 rive 项目构建成 .rev（rivexport 编排案例的脚本节点）",
+      "usage": "nx-nx script run rivexport-build [--project <目录>] [--out-dir <目录>] [--rev <路径>] [--rive-bin <路径>] [--timeout <ms>]",
+      "notes": "调用 rive <项目> --rev=<路径>；配置优先级 cli > RIVE_BIN > ~/.nx-nx/rivexport.json > 缺省。"
+    },
+    {
+      "name": "rivexport-check",
+      "description": "校验 rivexport 编排产物：output 里 .rev 与 .riv 都存在且非空",
+      "usage": "nx-nx script run rivexport-check [--project <目录>] [--out-dir <目录>] [--rev <路径>] [--riv <路径>]",
+      "notes": "作为编排最后一个节点，确认浏览器节点确实下载到了 .riv。"
     }
   ]
 }

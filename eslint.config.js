@@ -109,7 +109,6 @@ export default tseslint.config(
       'src/modules/git/**/*.{ts,tsx}',
       'src/modules/browser/**/*.{ts,tsx}',
       'src/modules/orchestrate/**/*.{ts,tsx}',
-      'src/modules/rivexport/**/*.{ts,tsx}',
     ],
     plugins: { '@typescript-eslint': tseslint.plugin },
     rules: {
@@ -126,7 +125,6 @@ export default tseslint.config(
                 '../git/*', '../git/**',
                 '../browser/*', '../browser/**',
                 '../orchestrate/*', '../orchestrate/**',
-                '../rivexport/*', '../rivexport/**',
                 '../system/*', '../system/**',
               ],
               allowTypeImports: true,

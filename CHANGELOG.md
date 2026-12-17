@@ -1188,9 +1188,18 @@
 - 修复 CI：lockfile 用 pnpm 12.11.2 重新生成（补 `packageManagerDependencies`），
   按 pnpm 12 的 24h 供应链策略固定 lucide-react / react-virtuoso / electron-to-chromium，
   `pnpm install --frozen-lockfile` 在 CI 与本地均可通过。
-- 新增 `rivexport` 命令：一条命令 build 当前 rive 项目为 `.rev`，再经浏览器自动化上传 rivexport.ltd、
-  等待转换完成并下载运行时 `.riv`；产物落在 `<cwd>/output/`（一个 `.rev` 一个 `.riv`）。
-  配置走 cli / 环境变量 / `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
+- **rivexport 改为编排器上的业务案例（数据），不再作为内置模块**：移除 `rivexport` 模块与
+  `core/rivexport`，改成「脚本 + 浏览器 + 编排」底座上的数据组合——
+  `assets/orchestrate/cases/rivexport.json`（单链：`rivexport-build` 脚本 → `rivexport-dispatch`
+  浏览器工作流 → `rivexport-check` 脚本）+ `assets/scripts/rivexport-build.mjs` /
+  `rivexport-check.mjs`；一条命令变成在 rive 项目目录里执行 `nx-nx orchestrate run --name rivexport`，
+  产物落在 `<cwd>/output/`（一个 `.rev` 一个 `.riv`）。配置走 cli / 环境变量 /
+  `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
+- 编排器支持**内置业务案例**（`assets/orchestrate/cases/*.json`，纯编排数据）：`list` 并列显示并标
+  `[内置案例]`，`show` / `validate` / `run` 在用户目录找不到同名编排时回退到内置案例；同名 `save`
+  生成用户副本，内置案例本身不可删除；面板列表带「内置案例」标签并禁用删除。
+- 编排器支持**流程级变量**与节点插值：内置 `{{cwd}}` / `{{project}}`，`vars` 按声明顺序展开
+  （后项可引用前项），脚本参数与浏览器节点 vars 都用同一份变量袋替换——同一份编排在任意 cwd 可跑。
 - 浏览器步骤新增 `download`（等真实 download 事件并 saveAs 到 path）；
-  新增内置工作流 `rivexport-dispatch`（上传 → 转换 → 等任务行「下载」按钮 → 下载）。
+  内置工作流 `rivexport-dispatch`（上传 → 转换 → 等任务行「下载」按钮 → 下载）。
 - 修复 browser 节点 `session` 未做 `{{var}}` 插值（把字面量 `{{session}}` 当会话目录名）。

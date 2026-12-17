@@ -2,7 +2,8 @@
 # 等转换完成（任务行出现「下载」按钮）→ 点它下载 .riv 到 rivFile。
 #
 # 与 rivexport-convert 的区别：那个只到「点击转换」，用于观察/半自动；
-# 这个把等待结果与下载也做成了步骤，是 `nx-nx rivexport` 的默认上传工作流。
+# 这个把等待结果与下载也做成了步骤，是编排案例 `rivexport` 的浏览器节点资源
+# （assets/orchestrate/cases/rivexport.json），由 rivexport-build 产出的 .rev 驱动。
 #
 # YAML 书写注意：
 #   - 标量以 {{ 开头会被 YAML 当成 flow mapping，模板变量必须加引号："{{site}}"

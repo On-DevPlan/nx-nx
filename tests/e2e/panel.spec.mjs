@@ -131,6 +131,10 @@ test('编排页：资源面板加成节点、保存后刷新链路仍在', async
   const main = page.locator('main.content');
   await expect(main).toContainText('资源');
   await expect(main).toContainText('rivexport-convert');
+  // 内置业务案例随包可见：rivexport（脚本 → 浏览器 → 脚本，3 节点）
+  await expect(page.locator('.oc-flows')).toContainText('rivexport');
+  await expect(page.locator('.oc-flows')).toContainText('内置案例');
+  await expect(page.locator('.oc-node')).toHaveCount(3);
 
   // 新建一条编排
   await page.getByPlaceholder('新编排名（字母/数字/-_）').fill('e2e-flow');

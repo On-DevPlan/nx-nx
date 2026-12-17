@@ -1,106 +1,133 @@
-# A07 · 一条命令分发：rive 项目 → .rev → rivexport.ltd
+# A07 · 业务案例：rive 项目 → .rev → rivexport.ltd → .riv
 
 > 场景：本机装了 rive CLI（`~/.rive/bin/rive`），想把当前目录快速 build 成 `.rev`，
 > 上传到 <https://rivexport.ltd/> 转换，再把运行时 `.riv` 下载回本地，一次拿到两个产物。
-> 做法：**CLI + 浏览器自动化**，一条命令串完；浏览器在这里就是「脚本器」。
+>
+> **它不是内置模块，而是「脚本 + 浏览器 + 编排」底座上的一个业务案例**：
+> 三段能力都只是既有模块的资源数据，编排器按单链把它们串起来。
 
 ## 0. 一条命令
 
+在 rive 项目目录里直接执行（cwd 就是默认输入）：
+
 ```bash
-# 在 rive 项目目录里直接执行（cwd 就是默认输入）：
-# build → 上传 → 转换 → 下载 .riv，产物落在 ./output/
-nx-nx rivexport
-
-# 指定项目 / 输出 / 邮箱 / 有头（第一次登录时看着点）
-nx-nx rivexport --project D:/work/my.riv --rev D:/tmp/my.rev --email me@example.com --headed
+# 构建 .rev → 上传/转换/下载 .riv → 校验产物，结果落在 ./output/
+nx-nx orchestrate run --name rivexport
 ```
 
-其余子操作：
+面板里同样能跑：左侧进「编排」页 → 选中内置案例 `rivexport` → 点「运行」。
+想改参数就改完点「保存」（会在 `~/.nx-nx/orchestrations/rivexport.json` 生成你的副本，
+内置案例本身保持只读）；删除用户副本后又会回退到内置案例。
 
-| 目的 | 命令 |
-| --- | --- |
-| 只构建 `.rev` | `nx-nx rivexport build` |
-| 只上传已有 `.rev` | `nx-nx rivexport upload --rev <路径>` |
-| 看每个配置项的值与来源 | `nx-nx rivexport config` |
-| 自检（rive / Playwright / 会话 / 项目目录） | `nx-nx rivexport doctor` |
+## 1. 案例由哪些数据组成
 
-## 1. 它是怎么串的
+| 组成 | 文件 | 说明 |
+| --- | --- | --- |
+| 编排案例 | `assets/orchestrate/cases/rivexport.json` | 单链 `n1 → n2 → n3` + 流程变量，随包分发的内置案例 |
+| 脚本资源 | `assets/scripts/rivexport-build.mjs` | 节点 1：调用 rive CLI 构建 `.rev` |
+| 浏览器资源 | `assets/browser/workflows/rivexport-dispatch.yaml` | 节点 2：打开站点 → 登录 → 上传 → 转换 → 等结果 → 下载 `.riv` |
+| 脚本资源 | `assets/scripts/rivexport-check.mjs` | 节点 3：确认 `output/` 里 `.rev` 与 `.riv` 都在且非空 |
 
 ```
-nx-nx rivexport
-  ├─ 阶段 1  build   rive <cwd> --rev=<cwd>/output/<项目名>.rev
-  │             （脚本编译 / 签名由 rive CLI 走服务端，需要 rive 登录态）
-  └─ 阶段 2  upload  browser 工作流 rivexport-dispatch
-                打开站点 → 探测是否未登录 → 需要时填邮箱 →
-                等 input[type=file][accept=".rev"] → 上传 →
-                点「转换」→ 等任务行出现「下载」按钮 → 点它触发下载到 output/<项目名>.riv
+nx-nx orchestrate run --name rivexport
+  ├─ n1 script  rivexport-build     rive <cwd> --rev=<cwd>/output/<项目名>.rev
+  ├─ n2 browser rivexport-dispatch  rivexport.ltd：打开 →（未登录填邮箱）→ 上传 .rev
+  │                                 → 点「转换」→ 等任务行出现「下载」按钮 → 下载 .riv
+  └─ n3 script  rivexport-check     校验 output/<项目名>.rev 与 .riv 存在且非空
 ```
 
-跑完 `<cwd>/output/` 里就是两个文件：`<项目名>.rev`（可编辑源文件）与
-`<项目名>.riv`（运行时产物，来自站点转换）。`--out-dir` 可以改产物目录；
-`--rev` 单独指定 `.rev` 路径时，`.riv` 会跟它同目录同基名。
+案例里只放**流程变量与节点引用**，不复制实现：
 
-设计要点：
+```jsonc
+// assets/orchestrate/cases/rivexport.json（节选）
+{
+  "version": 1,
+  "name": "rivexport",
+  "vars": {
+    "outDir": "{{cwd}}/output",
+    "revFile": "{{outDir}}/{{project}}.rev",
+    "rivFile": "{{outDir}}/{{project}}.riv"
+  },
+  "nodes": [
+    { "id": "n1", "type": "script", "config": { "script": "rivexport-build",
+      "args": ["--project={{cwd}}", "--out-dir={{outDir}}"] } },
+    { "id": "n2", "type": "browser", "config": { "workflow": "rivexport-dispatch",
+      "vars": { "revFile": "{{revFile}}", "rivFile": "{{rivFile}}" } } },
+    { "id": "n3", "type": "script", "config": { "script": "rivexport-check",
+      "args": ["--project={{cwd}}", "--out-dir={{outDir}}"] } }
+  ],
+  "edges": [{ "from": "n1", "to": "n2" }, { "from": "n2", "to": "n3" }]
+}
+```
 
-- 两个阶段可以单独跑：**构建失败不会去开浏览器**；上传失败时 `.rev` 还在，重试上传不用重建。
-- 日志：CLI 在整条链结束后一次性输出每一步结果（构建耗时 / 每步成功失败 / 产物路径）。
-- 会话变量插值：`session: "{{session}}"` 会先插值再落会话目录（修过一版把字面量当目录的坑）。
-- 上传/转换/下载阶段是 `browser` 模块的工作流资源
-  （`assets/browser/workflows/rivexport-dispatch.yaml`），站点改版只改 YAML，不用动 TypeScript。
-  半自动只想提交时可用 `rivexport-convert`（只到点击转换）配合 `--workflow`。
+- `{{cwd}}` / `{{project}}` 是编排器内置变量（当前目录、目录名），在任意 rive 项目目录都能直接跑。
+- 跑完 `<cwd>/output/` 里就是两个文件：`<项目名>.rev`（可编辑源文件）与
+  `<项目名>.riv`（运行时产物，来自站点转换）。
+- 任一节点失败即中止：构建失败不会去开浏览器；上传/下载失败时 `.rev` 还在，
+  可单独重跑浏览器节点（见下）。
+
+## 2. 单独跑某一段（排查 / 半自动）
+
+```bash
+# 节点 1：只构建 .rev（默认项目 cwd、产物 <项目>/output）
+nx-nx script run rivexport-build --project D:/work/cat-button
+
+# 节点 2：只上传已有 .rev（变量覆盖 revFile / rivFile；--headed 看页面）
+nx-nx browser run --name rivexport-dispatch \
+  --set revFile=D:/work/cat-button/output/cat-button.rev,rivFile=D:/work/cat-button/output/cat-button.riv \
+  --headed
+
+# 节点 3：校验产物
+nx-nx script run rivexport-check --project D:/work/cat-button
+```
+
+- 半自动只想「提交转换」而不等下载：用工作流 `rivexport-convert`（9 步，只到点击转换）。
+- 站点改版只改 `rivexport-dispatch.yaml` 的选择器；不用动任何 TypeScript 代码。
 - 有头/无头与 `browser run` 同一套优先级：`--headed/--headless` > `NX_NX_BROWSER_HEADLESS` >
-  工作流设置 > 无头。`--headed` 适合第一次登录时人工看一眼。
+  工作流设置 > 无头。第一次登录时可在编排节点配置里把浏览器节点切「有头」看页面。
 
-## 2. 配置（没有账号也不会猜）
+## 3. 配置（没有账号也不会猜）
 
-`nx-nx rivexport config` 会打印每个值的**来源**。优先级：
+**构建脚本**（`rivexport-build`）配置优先级：命令行 > 环境变量 > `~/.nx-nx/rivexport.json` > 缺省。
 
 | 值 | 命令行 | 环境变量 | 配置文件 `~/.nx-nx/rivexport.json` | 缺省 |
 | --- | --- | --- | --- | --- |
 | 项目目录 | `--project` | — | `project` | 当前目录（cwd） |
 | 产物目录 | `--out-dir` | — | `outDir` | `<项目>/output` |
-| `.rev` 输出 | `--rev` | — | `rev` | `<产物目录>/<项目名>.rev`（`.riv` 同名） |
-| 站点 | `--site` | — | `site` | `https://rivexport.ltd/` |
-| 邮箱 | `--email` | `RIVEXPORT_EMAIL` | `email` | 工作流资源里的默认值 |
-| 会话名 | `--session` | — | `session` | `rivexport` |
+| `.rev` 输出 | `--rev` | — | `rev` | `<产物目录>/<项目名>.rev` |
 | rive CLI | `--rive-bin` | `RIVE_BIN` | `riveBin` | `~/.rive/bin/rive(.exe)`，否则 PATH |
-| 模式 | `--headed` / `--headless` | `NX_NX_BROWSER_HEADLESS` | `headless` | 无头 |
 | 构建超时 | `--timeout` | — | `timeoutMs` | 300000 |
 
-```jsonc
-// ~/.nx-nx/rivexport.json（可选）
-{
-  "email": "你在 RiveEdu 下单用的邮箱",
-  "session": "rivexport",
-  "rev": "D:/tmp/exports/current.rev"
-}
-```
+**浏览器节点**（`rivexport-dispatch`）的变量在节点配置里（面板右侧「变量覆盖」或编排 JSON）：
 
-**凭据边界**：本命令不接受密码参数，也不把邮箱写进仓库。站点用「RiveEdu 订单邮箱」直接进入，
+| 变量 | 含义 | 缺省（工作流 vars） |
+| --- | --- | --- |
+| `site` | 上传站点 | `https://rivexport.ltd/` |
+| `email` | RiveEdu 订单邮箱 | 工作流里的默认邮箱，可在节点 vars 覆盖 |
+| `session` | 浏览器会话名（保留登录态） | `rivexport` |
+| `revFile` / `rivFile` | 上传源 / 下载落盘路径 | 由案例流程变量按 cwd 算出 |
+
+**凭据边界**：不接受密码参数，也不提供账号密码配置；站点用「RiveEdu 订单邮箱」直接进入，
 登录态靠浏览器会话目录 `~/.nx-nx/browser/sessions/<会话名>/` 保留（`--headed` 手动登录一次即可）。
-本机附件里的账号信息缺失时，请用上面任意一种方式自行补齐。
 
-## 3. 常见失败与下一步
+## 4. 常见失败与下一步
 
 | 报错 | 含义 / 下一步 |
 | --- | --- |
 | `rive 退出码 N` + 提示 `rive login` | `.rev` 导出需要登录态：先 `rive login`（持久化，一次即可） |
-| `没有生成 .rev` | rive 退出码 0 但没落盘：用 `--headed` / 手动跑一次看输出 |
-| 卡在「等上传控件出现」 | 站点未登录且邮箱没配：`--email` / `RIVEXPORT_EMAIL` / 配置文件；或 `--headed` 手动登录 |
-| 卡在「等转换按钮出现」 | 站点改版或上传未成功：`nx-nx browser dry --name rivexport-convert` 对照步骤 |
+| `rive 退出码 0 但没有生成 .rev` | 用 `--headed` / 手动跑一次 `rive <项目> --rev=<路径>` 看输出 |
+| 卡在「等上传控件出现」 | 站点未登录且邮箱不对：改节点 vars 的 `email`，或切有头手动登录一次 |
+| 卡在「等转换完成」 | 站点改版或上传未成功：`nx-nx browser dry --name rivexport-dispatch --set ...` 对照步骤 |
+| `缺少 .riv` / `.riv 是空文件` | 浏览器节点没真正下载到产物：看 n2 的步骤摘要，确认「下载」按钮出现 |
 | `找不到 rive CLI` | `--rive-bin <路径>` 或 `RIVE_BIN` |
 
-`nx-nx rivexport doctor` 一次把 rive 版本、Playwright、会话、项目目录、邮箱来源都列出来。
+## 5. 实测与边界
 
-## 4. 实测与边界
-
-- 构建阶段已在真机用 rive 1.14.1 跑通（`samples/hello_rive` → 6.4 KB `.rev`）。
-- 全链路（build → 登录 → 上传 → 转换 → 下载）用本地假站跑通：`output/` 里同时出现
-  `.rev`（6560 B）与 `.riv`（19 B），假站日志记录 `POST /login`、`POST /upload`、
-  `POST /convert`、`GET /download` 四步。
+- 构建节点已在真机用 rive 1.14.1 跑通（`samples/hello_rive` → 6.4 KB `.rev`）。
+- 全链路（build → 登录 → 上传 → 转换 → 下载 → 校验）在真站 `rivexport.ltd` 跑通：
+  在 `D:\a_other\rive\cat-button` 执行 `nx-nx orchestrate run --name rivexport`，
+  `output/` 产出 `cat-button.rev` 与 `cat-button.riv`（RIVE 魔数），n3 校验通过。
 - 真站行为依据站点前端代码核对：任务行状态 `uploaded → queued → processing → done`，
   `done` 后行内出现文字为「下载」的按钮；点击后前端先取 `GET /api/jobs/:id/download-url`，
   有直链就触发下载，否则 fetch blob 后用 `a[download]` 保存为同名 `.riv`。
   工作流等待并点击的就是这个「下载」按钮（`button:text-is('下载')`）。
-- 若站点改版，改 `rivexport-dispatch.yaml` 的选择器即可，不用改代码；
-  首次排查可用 `--headed` 看页面处于哪一步。

@@ -19,11 +19,10 @@ import script from '../modules/script/index.js';
 import git from '../modules/git/index.js';
 import browser from '../modules/browser/index.js';
 import orchestrate from '../modules/orchestrate/index.js';
-import rivexport from '../modules/rivexport/index.js';
 
 // 编译期：defineModules 对模块/action id、CLI/HTTP 键查重 + 路由歧义检测；
 // 运行时：按 order 排序。
-export const MODULES = defineModules([system, template, skill, script, git, browser, orchestrate, rivexport]);
+export const MODULES = defineModules([system, template, skill, script, git, browser, orchestrate]);
 
 export interface BoundAction {
   id: string;

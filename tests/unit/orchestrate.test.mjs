@@ -149,8 +149,11 @@ test('执行器：浏览器节点失败会把步骤摘要带出来并中止', as
 test('资源清单：脚本只列可运行的长脚本，浏览器列出内置工作流', () => {
   const res = resources();
   assert.ok(res.scripts.some((s) => s.name === 'sync-nx-skills'));
+  assert.ok(res.scripts.some((s) => s.name === 'rivexport-build'));
+  assert.ok(res.scripts.some((s) => s.name === 'rivexport-check'));
   assert.ok(!res.scripts.some((s) => s.name.endsWith('.shared')));
   assert.ok(res.browsers.some((b) => b.name === 'rivexport-convert' && b.stepCount === 9));
+  assert.ok(res.browsers.some((b) => b.name === 'rivexport-dispatch'));
 });
 
 test('存储：save / show / list / remove 走数据目录，名字与正文不一致直接拒', async () => {
@@ -162,7 +165,7 @@ test('存储：save / show / list / remove 走数据目录，名字与正文不�
     assert.match(saved.path, /orchestrations[\\/]demo\.json$/);
     const loaded = store.loadOrchestration('demo');
     assert.deepEqual(loaded.flow.nodes.map((n) => n.id), ['a', 'b', 'c']);
-    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['demo']);
+    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['demo', 'rivexport']);
 
     assert.throws(
       () => store.saveOrchestration('other', baseFlow()),
@@ -170,7 +173,7 @@ test('存储：save / show / list / remove 走数据目录，名字与正文不�
     );
     assert.throws(() => store.loadOrchestration('missing'), /编排不存在/);
     store.removeOrchestration('demo');
-    assert.deepEqual(store.listOrchestrations(), []);
+    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['rivexport']);
   } finally {
     if (prev === undefined) delete process.env.NX_NX_HOME;
     else process.env.NX_NX_HOME = prev;
@@ -207,7 +210,10 @@ test('service：list / validate / save / show / remove 接线一致', async () =
 
     const removed = await dispatch('remove', { name: 'demo' });
     assert.equal(removed.ok, true);
-    assert.equal((await dispatch('list', {})).items.length, 0);
+    assert.deepEqual(
+      (await dispatch('list', {})).items.map((i) => i.name),
+      ['rivexport'],
+    );
   } finally {
     if (prev === undefined) delete process.env.NX_NX_HOME;
     else process.env.NX_NX_HOME = prev;

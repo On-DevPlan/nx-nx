@@ -6,9 +6,11 @@
 // 这样画布不复制实现，脚本改了 / 工作流改了，编排下次运行自动生效。
 //
 // runner 可注入：纯逻辑单测用假 runner，真实运行用下面的 defaultRunners。
+import { basename, resolve } from 'node:path';
 import { runScript, type ScriptRunResult } from '../script/service.js';
 import { loadWorkflow } from '../browser/workflows.js';
 import { executeWorkflow, type ExecutionResult } from '../browser/executor.js';
+import { interpolate } from '../browser/schema.js';
 import { chainOrder, type Orchestration, type OrchestrationNode } from './schema.js';
 
 export interface NodeRun {
@@ -44,6 +46,22 @@ export type BrowserRunner = (
 export interface RunOptions {
   scriptRunner?: ScriptRunner;
   browserRunner?: BrowserRunner;
+  /** 本次运行的当前目录（默认 process.cwd()）——解析内置变量 cwd / project。 */
+  cwd?: string;
+}
+
+/**
+ * 解析流程变量袋：内置 cwd / project + flow.vars（按声明顺序插值，可引用前面项）。
+ * 节点里的脚本参数与浏览器 vars 都用这一份插值，因此同一份编排在任意 cwd 都能跑。
+ */
+export function resolveFlowVars(flow: Orchestration, cwd: string = process.cwd()): Record<string, string> {
+  // 统一正斜杠：Windows 上也能安全拼进脚本参数 / 浏览器文件路径，且报告里更整齐。
+  const abs = resolve(cwd).replace(/\\/g, '/');
+  const vars: Record<string, string> = { cwd: abs, project: basename(abs) };
+  for (const [key, value] of Object.entries(flow.vars ?? {})) {
+    vars[key] = interpolate(String(value), vars);
+  }
+  return vars;
 }
 
 const OUTPUT_LIMIT = 4000;
@@ -77,6 +95,7 @@ export async function executeOrchestration(
   const order = chainOrder(flow);
   const scriptRunner = opts.scriptRunner ?? defaultScriptRunner;
   const browserRunner = opts.browserRunner ?? defaultBrowserRunner;
+  const vars = resolveFlowVars(flow, opts.cwd);
   const runs: NodeRun[] = [];
 
   for (const node of order) {
@@ -85,8 +104,8 @@ export async function executeOrchestration(
     try {
       if (node.type === 'script') {
         const r = await scriptRunner(node.config.script, {
-          args: node.config.args,
-          shared: node.config.panel,
+          args: interpolate(node.config.args, vars),
+          shared: node.config.panel ? interpolate(node.config.panel, vars) : undefined,
         });
         const output = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n');
         if (r.code !== 0) {
@@ -109,7 +128,7 @@ export async function executeOrchestration(
       }
 
       const r = await browserRunner(node.config.workflow, {
-        set: node.config.vars,
+        set: interpolate(node.config.vars, vars),
         headless: node.config.headless,
       });
       const lines = r.nodes.flatMap((n) => {
