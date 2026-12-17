@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "name": "rivexport-convert",
+  "description": "打开 RivExport → 未登录则输入邮箱登录 → 上传 .rev → 点击转换（只到点击，不等结果）",
+  "vars": {
+    "site": "https://rivexport.ltd/",
+    "email": "flowot6@gmail.com",
+    "revFile": "D:/tmp/export/sand-fill.rev",
+    "session": "rivexport"
+  },
+  "nodes": [
+    {
+      "id": "rivexport",
+      "type": "browser",
+      "config": {
+        "session": "{{session}}",
+        "headless": true,
+        "channel": "chrome",
+        "timeout": 60000,
+        "steps": [
+          {
+            "action": "open",
+            "url": "{{site}}",
+            "label": "打开 RivExport"
+          },
+          {
+            "action": "wait",
+            "waitForMs": 1000,
+            "label": "等页面脚本装载"
+          },
+          {
+            "action": "probe",
+            "selector": "form.login-form input.field[inputmode=\"email\"]",
+            "as": "needsLogin",
+            "label": "探测是否未登录"
+          },
+          {
+            "action": "fill",
+            "selector": "form.login-form input.field[inputmode=\"email\"]",
+            "value": "{{email}}",
+            "when": "{{needsLogin}} == 1",
+            "label": "未登录 → 输入邮箱"
+          },
+          {
+            "action": "click",
+            "selector": "form.login-form button[type=\"submit\"]",
+            "when": "{{needsLogin}} == 1",
+            "label": "未登录 → 点击「进入」"
+          },
+          {
+            "action": "wait",
+            "selector": "input[type=\"file\"][accept=\".rev\"]",
+            "state": "attached",
+            "waitFor": "attached",
+            "label": "等上传控件出现（登录完成）"
+          },
+          {
+            "action": "upload",
+            "selector": "input[type=\"file\"][accept=\".rev\"]",
+            "files": ["{{revFile}}"],
+            "label": "上传 sand-fill.rev"
+          },
+          {
+            "action": "wait",
+            "selector": "button:has-text('转换')",
+            "waitFor": "visible",
+            "label": "等转换按钮出现"
+          },
+          {
+            "action": "click",
+            "selector": "button:has-text('转换')",
+            "label": "点击「转换」（到此为止，不等结果）"
+          }
+        ]
+      }
+    }
+  ]
+}

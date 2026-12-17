@@ -108,6 +108,7 @@ export default tseslint.config(
       'src/modules/script/**/*.{ts,tsx}',
       'src/modules/service-group/**/*.{ts,tsx}',
       'src/modules/git/**/*.{ts,tsx}',
+      'src/modules/browser/**/*.{ts,tsx}',
     ],
     plugins: { '@typescript-eslint': tseslint.plugin },
     rules: {
@@ -123,6 +124,7 @@ export default tseslint.config(
                 '../script/*', '../script/**',
                 '../service-group/*', '../service-group/**',
                 '../git/*', '../git/**',
+                '../browser/*', '../browser/**',
                 '../system/*', '../system/**',
               ],
               allowTypeImports: true,

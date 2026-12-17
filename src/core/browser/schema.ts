@@ -1,0 +1,114 @@
+// 浏览器自动化的声明式契约：workflow = 有序的 node 列表，browser 节点的
+// config.steps 又是一串可序列化的浏览器动作。
+//
+// 设计取舍（对齐 agent-browser / stagehand / ruflo 的本地参考）：
+//   - 不建通用 DAG：node 是一个扁平有序数组，靠顺序 + 可选 when 串联；
+//   - step 的结构就是 JSON 化的 CLI 动词（action + selector + value/files/url），
+//     因此节点可从配置 / AI 输出里原样落盘，再交给执行器回放；
+//   - 所有字符串都支持 {{var}} 插值，节点之间用一个共享变量袋传递值。
+import { z } from 'zod';
+
+// 一步浏览器动作。字段按 action 分流使用，但结构保持扁平——序列化友好。
+export const browserStepSchema = z.object({
+  action: z.enum([
+    'open', // 导航到 url
+    'wait', // 等待 selector 出现 / 消失，或 waitForMs
+    'fill', // 填输入框：selector + value
+    'click', // 点击：selector
+    'upload', // 上传文件：selector（必须是 input[type=file]）+ files[]
+    'select', // 下拉框：selector + value
+    'text', // 读取文本：selector → 写入 vars[as]
+    'snapshot', // 记录当前页面可访问性快照到报告
+    'screenshot', // 截图到 path（可插值）
+    'probe', // 探测 selector 是否存在 → 写入 vars[as]（"1"/"0"），用于条件分支
+  ]),
+  when: z.string().optional(), // 步骤级条件：不满足则跳过这一步（同节点级 when 语法）
+  url: z.string().optional(),
+  selector: z.string().optional(),
+  value: z.string().optional(),
+  files: z.array(z.string()).optional(),
+  as: z.string().optional(), // text 动作把结果写进哪个变量
+  waitFor: z.enum(['visible', 'hidden', 'attached', 'detached']).optional(),
+  waitForMs: z.number().nonnegative().optional(),
+  path: z.string().optional(), // screenshot 的落盘路径
+  label: z.string().optional(), // 报告里显示的名字
+  timeout: z.number().positive().optional(), // 单步超时（毫秒）
+});
+
+// 一个节点：id 稳定、type 决定执行器、config 交给对应 handler。
+export const workflowNodeSchema = z.object({
+  id: z.string().min(1),
+  type: z.string().min(1),
+  when: z.string().optional(), // 简单条件：{{var}} 存在 / 等于某值；缺省则总是执行
+  config: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const workflowSchema = z.object({
+  version: z.literal(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  // 流程级变量：命令行 --set k=v 会覆盖这里的同名项。
+  vars: z.record(z.string(), z.string()).default({}),
+  nodes: z.array(workflowNodeSchema).min(1),
+});
+
+// browser 节点的 config：一个会话 + 该会话内的步骤序列。
+export const browserNodeConfigSchema = z.object({
+  steps: z.array(browserStepSchema).min(1),
+  // 浏览器会话的持久化用户目录（相对路径 → 落在 NX_NX_HOME 下）；
+  // 省略则用一次性的临时目录。登录态就靠它跨次运行保留。
+  session: z.string().optional(),
+  headless: z.boolean().default(true),
+  channel: z.string().default('chrome'),
+  timeout: z.number().positive().default(30000),
+});
+
+export type BrowserStep = z.output<typeof browserStepSchema>;
+export type WorkflowNode = z.output<typeof workflowNodeSchema>;
+export type Workflow = z.output<typeof workflowSchema>;
+export type BrowserNodeConfig = z.output<typeof browserNodeConfigSchema>;
+
+/** 解析并校验一份 workflow JSON（未知字段会被 zod 剥掉，保持契约收紧）。 */
+export function parseWorkflow(input: unknown): Workflow {
+  return workflowSchema.parse(input);
+}
+
+/** 解析 browser 节点的 config。 */
+export function parseBrowserConfig(input: unknown): BrowserNodeConfig {
+  return browserNodeConfigSchema.parse(input);
+}
+
+/**
+ * 把 {{name}} 替换为变量袋里的值；未定义的变量原样保留（便于排错）。
+ * 只作用于字符串；递归进数组/对象，让 step.files 之类也能插值。
+ */
+export function interpolate<T>(value: T, vars: Record<string, string>): T {
+  if (typeof value === 'string') {
+    return value.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (whole, key: string) =>
+      Object.prototype.hasOwnProperty.call(vars, key) ? (vars[key] as string) : whole,
+    ) as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => interpolate(v, vars)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = interpolate(v, vars);
+    return out as T;
+  }
+  return value;
+}
+
+/**
+ * when 条件：只支持两种够用的写法——
+ *   "{{var}}"                 → 变量非空即执行
+ *   "{{var}} == value"        → 相等（两边都先插值）
+ * 不满足就跳过该节点（不是错误）。
+ */
+export function evalWhen(when: string | undefined, vars: Record<string, string>): boolean {
+  if (!when) return true;
+  const expr = interpolate(when.trim(), vars);
+  const m = expr.match(/^(.*?)\s*(==|!=)\s*(.*)$/);
+  if (!m) return expr.length > 0 && expr !== 'false' && expr !== '0';
+  const left = (m[1] ?? '').trim();
+  const right = (m[3] ?? '').trim();
+  return m[2] === '==' ? left === right : left !== right;
+}

@@ -579,3 +579,58 @@ nx-nx git purge-files --pattern '\.(docx|mp4|exe)$' --files 'demo.docx,clip.mp4'
 
 git 模块是 **CLI 优先**：改分支结构、重写历史这类动作不做成面板上的「一键按钮」，
 只有 `GET /api/git/status` 与 `GET /api/git/operations` 两个只读端点。
+
+## 浏览器自动化（`browser`）
+
+把「打开站点 → 登录 → 上传文件 → 点按钮」这样的整段操作序列化成一个编排节点：
+工作流是**有序节点列表**，其中 `type: "browser"` 的节点内是一串可序列化的浏览器步骤。
+节点之间用 `{{var}}` 插值 + 共享变量袋传递值；Playwright 按需懒加载（可选依赖），
+不下载浏览器包，用本机 Chrome（`channel: chrome`）。
+
+```bash
+nx-nx browser list                                   # 列出内置 workflow
+nx-nx browser validate --name rivexport-convert      # 只校验结构，不打开浏览器
+nx-nx browser show --name rivexport-convert          # 查看 JSON 原文
+nx-nx browser run --name rivexport-convert           # 执行（默认子操作）
+nx-nx browser run --file ./my-flow.json --set email=me@example.com
+```
+
+内置流程 `rivexport-convert` 打开 <https://rivexport.ltd/>，未登录时用邮箱登录，
+上传 `D:/tmp/export/sand-fill.rev` 并点击「转换」——只到点击，不等转换结果。
+登录态靠 `session` 指定的持久化用户目录保留（落在 `~/.nx-nx/browser/sessions/`）。
+
+workflow 结构（详见 `assets/browser/workflows/rivexport-convert.json`）：
+
+```jsonc
+{
+  "version": 1,
+  "name": "my-flow",
+  "vars": { "email": "me@example.com" },
+  "nodes": [
+    {
+      "id": "one", "type": "browser",
+      "config": {
+        "session": "my-session", "headless": true, "channel": "chrome", "timeout": 30000,
+        "steps": [
+          { "action": "open", "url": "https://example.com" },
+          { "action": "probe", "selector": "form.login-form input", "as": "needsLogin" },
+          { "action": "fill", "selector": "form.login-form input", "value": "{{email}}",
+            "when": "{{needsLogin}} == 1" },
+          { "action": "click", "selector": "form.login-form button[type=submit]",
+            "when": "{{needsLogin}} == 1" },
+          { "action": "upload", "selector": "input[type=file]", "files": ["./a.rev"] },
+          { "action": "click", "selector": "button:has-text('转换')" }
+        ]
+      }
+    }
+  ]
+}
+```
+
+步骤动作：`open` / `wait` / `fill` / `click` / `upload` / `select` / `text`（读文本入变量）/
+`probe`（探测选择器存在入变量）/ `snapshot` / `screenshot`。
+节点类型：`browser`（整段浏览器操作）/ `set`（把值写入变量袋）。
+`when` 支持 `{{var}}`（非空即执行）与 `{{var}} == value` / `!= value`。
+
+设计参考（本机已克隆）：agent-browser 的 flow 步骤序列化、stagehand 的 observe→act 结构、
+ruflo 的 `{{var}}` 插值与顺序执行循环。
