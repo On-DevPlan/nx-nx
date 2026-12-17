@@ -62,7 +62,7 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
 | `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排，可切有头/无头） |
 | `nx-nx orchestrate [op] [--name <名>] [--text <JSON>\|--file <路径>]` | 工作流编排：list / resources / show / validate / save / remove / run（脚本 + 浏览器节点连成单链） |
-| `nx-nx rivexport [op] [--project <目录>] [--rev <输出.rev>] [--email <邮箱>]` | 一条命令：build 当前 rive 项目为 .rev，并经浏览器上传 rivexport.ltd 触发转换 |
+| `nx-nx rivexport [op] [--project <目录>] [--out-dir <目录>] [--email <邮箱>]` | 一条命令：build 当前 rive 项目为 .rev，浏览器上传/转换/下载 .riv 到 output |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
@@ -542,15 +542,16 @@ SVG 连线），右「节点配置」（脚本参数 / 浏览器变量覆盖 / �
 本机有 rive CLI 时，一条命令完成「构建 `.rev` → 浏览器上传 rivexport.ltd → 点转换」：
 
 ```bash
-nx-nx rivexport                                   # 当前目录就是 rive 项目
-nx-nx rivexport --project D:/work/my.riv --rev D:/tmp/my.rev --email me@example.com --headed
+nx-nx rivexport                                   # cwd 就是 rive 项目，产物落 ./output/
+nx-nx rivexport --out-dir D:/dist --email me@example.com --headed
 nx-nx rivexport build                             # 只构建
 nx-nx rivexport upload --rev D:/tmp/my.rev        # 只上传
 nx-nx rivexport doctor                            # 自检 rive / Playwright / 会话 / 目录
 ```
 
-构建走 `rive <项目> --rev=<路径>`（导出需要 `rive login` 的登录态）；上传走浏览器工作流
-`rivexport-convert`（未登录时填邮箱进入 → 上传 → 点转换）。邮箱用 `--email` / `RIVEXPORT_EMAIL` /
+构建走 `rive <项目> --rev=<路径>`（导出需要 `rive login` 的登录态）；上传/转换/下载走浏览器
+工作流 `rivexport-dispatch`（未登录时填邮箱进入 → 上传 → 点转换 → 等结果 → 下载 `.riv`）。
+跑完 `<cwd>/output/` 里同时有 `<项目名>.rev` 与 `<项目名>.riv`。邮箱用 `--email` / `RIVEXPORT_EMAIL` /
 `~/.nx-nx/rivexport.json` 提供，**不接受密码参数、不把账号写进仓库**；登录态靠浏览器会话目录保留。
 详见 `assets/nx-nx/references/A07-rivexport.md`。
 

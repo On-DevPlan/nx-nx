@@ -1,7 +1,7 @@
 // rivexport —— 一条命令把当前 rive 项目 build 成 .rev，再用浏览器自动化上传到
 // https://rivexport.ltd/ 触发转换（快速分发）。
 //
-//   rivexport [dispatch] [--project <目录>] [--rev <输出.rev>] [--email <RiveEdu 邮箱>]
+//   rivexport [dispatch] [--project <目录>] [--out-dir <产物目录>] [--email <RiveEdu 邮箱>]
 //   rivexport build   ...      # 只构建
 //   rivexport upload  ...      # 只上传已有的 .rev
 //   rivexport config           # 看每个配置项的值与来源
@@ -27,7 +27,8 @@ export default defineAction({
   ],
   flags: {
     project: { type: 'string', hint: 'rive 项目目录（默认当前目录）' },
-    rev: { type: 'string', hint: '.rev 输出路径（默认 ~/.nx-nx/rivexport/exports/<项目名>.rev）' },
+    'out-dir': { type: 'string', hint: '产物目录（默认 <项目>/output；.rev 与 .riv 都放这里）' },
+    rev: { type: 'string', hint: '.rev 输出路径（默认 <产物目录>/<项目名>.rev；.riv 同名替换扩展名）' },
     site: { type: 'string', hint: '上传站点（默认 https://rivexport.ltd/）' },
     email: { type: 'string', hint: 'RiveEdu 订单邮箱（也可用 RIVEXPORT_EMAIL）' },
     session: { type: 'string', hint: '浏览器会话名（默认 rivexport，复用登录态）' },
@@ -49,6 +50,7 @@ export default defineAction({
           : undefined;
     const r = await service.dispatch(ctx.op, {
       project: ctx.project,
+      outDir: ctx['out-dir'],
       rev: ctx.rev,
       site: ctx.site,
       email: ctx.email,

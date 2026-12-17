@@ -45,6 +45,7 @@ interface Ref extends ConfigInput {
 function optsOf(ref: Ref) {
   return {
     project: ref.project,
+    outDir: ref.outDir,
     rev: ref.rev,
     site: ref.site,
     email: ref.email,
@@ -152,6 +153,7 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
       const config = resolveConfig(optsOf(ref));
       const upload = await uploadRev({
         revPath: config.revPath,
+        rivPath: config.rivPath,
         site: config.site,
         email: config.email,
         session: config.session,
@@ -177,6 +179,7 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
       }
       const upload = await uploadRev({
         revPath: build.revPath,
+        rivPath: config.rivPath,
         site: config.site,
         email: config.email,
         session: config.session,
@@ -208,7 +211,9 @@ export function render(r: DispatchResult): string {
       return [
         'rivexport 配置:',
         `  项目目录   ${c.project}（${src.project}）`,
+        `  产物目录   ${c.outDir}（${src.outDir ?? 'default'}）`,
         `  .rev 输出  ${c.revPath}（${src.rev}）`,
+        `  .riv 输出  ${c.rivPath}（随 .rev 同名）`,
         `  rive CLI   ${c.riveBin}（${src.riveBin}）`,
         `  站点       ${c.site}（${src.site}）`,
         `  邮箱       ${c.email ?? '（未显式配置，登录时用工作流默认）'}（${src.email}）`,
@@ -248,13 +253,19 @@ export function render(r: DispatchResult): string {
       }
       if (r.upload) lines.push(renderUpload(r.upload));
       else if (r.ok) lines.push('— 已跳过上传（--no-upload）');
+      if (r.ok && r.upload) {
+        lines.push(`产物目录: ${r.config.outDir}（${r.config.revPath.split(/[\\/]/).pop()} + ${r.config.rivPath.split(/[\\/]/).pop()}）`);
+      }
       return lines.join('\n');
     }
   }
 }
 
 function renderUpload(u: UploadResult): string {
-  const lines = [`${u.ok ? '✔' : '✘'} 上传: ${u.workflow} ← ${u.revPath}（${(u.size / 1024).toFixed(1)} KB，${u.durationMs}ms）`];
+  const lines = [
+    `${u.ok ? '✔' : '✘'} 上传/转换: ${u.workflow} ← ${u.revPath}（${(u.size / 1024).toFixed(1)} KB，${u.durationMs}ms）`,
+  ];
+  if (u.ok) lines.push(`  下载: ${u.rivPath}（${(u.rivSize / 1024).toFixed(1)} KB）`);
   for (const node of u.result.nodes) {
     lines.push(`  ${node.status === 'ok' ? '✔' : '✘'} ${node.id} (${node.type})`);
     for (const s of node.browser?.steps ?? []) {

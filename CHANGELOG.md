@@ -1188,4 +1188,8 @@
 - 修复 CI：lockfile 用 pnpm 12.11.2 重新生成（补 `packageManagerDependencies`），
   按 pnpm 12 的 24h 供应链策略固定 lucide-react / react-virtuoso / electron-to-chromium，
   `pnpm install --frozen-lockfile` 在 CI 与本地均可通过。
-- 新增 `rivexport` 命令：一条命令 build 当前 rive 项目为 `.rev`，再经浏览器自动化上传 rivexport.ltd 触发转换；配置走 cli / 环境变量 / `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
+- 新增 `rivexport` 命令：一条命令 build 当前 rive 项目为 `.rev`，再经浏览器自动化上传 rivexport.ltd、
+  等待转换完成并下载运行时 `.riv`；产物落在 `<cwd>/output/`（一个 `.rev` 一个 `.riv`）。
+  配置走 cli / 环境变量 / `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
+- 浏览器步骤新增 `download`（等真实 download 事件并 saveAs 到 path）；
+  新增内置工作流 `rivexport-dispatch`（上传 → 转换 → 等结果 → 下载）。

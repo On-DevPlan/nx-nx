@@ -1,13 +1,14 @@
 # A07 · 一条命令分发：rive 项目 → .rev → rivexport.ltd
 
-> 场景：本机装了 rive CLI（`~/.rive/bin/rive`），想把当前项目快速 build 成 `.rev`，
-> 再上传到 <https://rivexport.ltd/> 触发在线转换（无 rive 客户端的快速分发）。
-> 做法：**CLI + 浏览器自动化**，一条命令串完。
+> 场景：本机装了 rive CLI（`~/.rive/bin/rive`），想把当前目录快速 build 成 `.rev`，
+> 上传到 <https://rivexport.ltd/> 转换，再把运行时 `.riv` 下载回本地，一次拿到两个产物。
+> 做法：**CLI + 浏览器自动化**，一条命令串完；浏览器在这里就是「脚本器」。
 
 ## 0. 一条命令
 
 ```bash
-# 当前目录就是 rive 项目：build → 上传 → 点「转换」
+# 在 rive 项目目录里直接执行（cwd 就是默认输入）：
+# build → 上传 → 转换 → 下载 .riv，产物落在 ./output/
 nx-nx rivexport
 
 # 指定项目 / 输出 / 邮箱 / 有头（第一次登录时看着点）
@@ -27,19 +28,24 @@ nx-nx rivexport --project D:/work/my.riv --rev D:/tmp/my.rev --email me@example.
 
 ```
 nx-nx rivexport
-  ├─ 阶段 1  build   rive <项目目录> --rev=<输出.rev>
+  ├─ 阶段 1  build   rive <cwd> --rev=<cwd>/output/<项目名>.rev
   │             （脚本编译 / 签名由 rive CLI 走服务端，需要 rive 登录态）
-  └─ 阶段 2  upload  browser 工作流 rivexport-convert
+  └─ 阶段 2  upload  browser 工作流 rivexport-dispatch
                 打开站点 → 探测是否未登录 → 需要时填邮箱 →
                 等 input[type=file][accept=".rev"] → 上传 →
-                等「转换」按钮 → 点击
+                点「转换」→ 等「下载无水印 .riv」→ 下载到 output/<项目名>.riv
 ```
+
+跑完 `<cwd>/output/` 里就是两个文件：`<项目名>.rev`（可编辑源文件）与
+`<项目名>.riv`（运行时产物，来自站点转换）。`--out-dir` 可以改产物目录；
+`--rev` 单独指定 `.rev` 路径时，`.riv` 会跟它同目录同基名。
 
 设计要点：
 
 - 两个阶段可以单独跑：**构建失败不会去开浏览器**；上传失败时 `.rev` 还在，重试上传不用重建。
-- 上传阶段是 `browser` 模块的工作流资源（`assets/browser/workflows/rivexport-convert.yaml`），
-  站点改版只改 YAML，不用动 TypeScript。
+- 上传/转换/下载阶段是 `browser` 模块的工作流资源
+  （`assets/browser/workflows/rivexport-dispatch.yaml`），站点改版只改 YAML，不用动 TypeScript。
+  半自动只想提交时可用 `rivexport-convert`（只到点击转换）配合 `--workflow`。
 - 有头/无头与 `browser run` 同一套优先级：`--headed/--headless` > `NX_NX_BROWSER_HEADLESS` >
   工作流设置 > 无头。`--headed` 适合第一次登录时人工看一眼。
 
@@ -49,8 +55,9 @@ nx-nx rivexport
 
 | 值 | 命令行 | 环境变量 | 配置文件 `~/.nx-nx/rivexport.json` | 缺省 |
 | --- | --- | --- | --- | --- |
-| 项目目录 | `--project` | — | `project` | 当前目录 |
-| `.rev` 输出 | `--rev` | — | `rev` | `~/.nx-nx/rivexport/exports/<项目名>.rev` |
+| 项目目录 | `--project` | — | `project` | 当前目录（cwd） |
+| 产物目录 | `--out-dir` | — | `outDir` | `<项目>/output` |
+| `.rev` 输出 | `--rev` | — | `rev` | `<产物目录>/<项目名>.rev`（`.riv` 同名） |
 | 站点 | `--site` | — | `site` | `https://rivexport.ltd/` |
 | 邮箱 | `--email` | `RIVEXPORT_EMAIL` | `email` | 工作流资源里的默认值 |
 | 会话名 | `--session` | — | `session` | `rivexport` |
@@ -86,9 +93,10 @@ nx-nx rivexport
 ## 4. 实测与边界
 
 - 构建阶段已在真机用 rive 1.14.1 跑通（`samples/hello_rive` → 6.4 KB `.rev`）。
-- 上传阶段用本地假站（登录表单 → 文件输入 → 「转换」按钮）跑通了完整步骤，
-  `/login`、`/upload`、`/convert` 三个请求都由页面真实发出。
-- **未对 rivexport.ltd 真站执行上传**：本机没有该站登录态，附件里的账号信息也缺失。
-  真站上传只差配一个邮箱/会话，步骤与假站一致；首次可用 `--headed` 观察登录是否通过。
-- 转换结果（下载 `.riv`）不在本命令范围内：站点转换完成后的产物在网页上，
-  后续如需自动下载，可在工作流里追加等待结果元素 + 下载步骤。
+- 全链路（build → 登录 → 上传 → 转换 → 下载）用本地假站跑通：`output/` 里同时出现
+  `.rev`（6560 B）与 `.riv`（19 B），假站日志记录 `POST /login`、`POST /upload`、
+  `POST /convert`、`GET /download` 四步。
+- **未对 rivexport.ltd 真站执行上传/下载**：本机没有该站登录态，首轮附件里的账号信息也缺失。
+  真站流程的 DOM 依据是站点打包后的前端代码（结果弹窗按钮文案「下载无水印 .riv」，
+  下载走 `a[download]`/blob），已写进工作流；首次可用 `--headed` 观察登录与结果弹窗。
+  若站点改版，改 `rivexport-dispatch.yaml` 的选择器即可，不用改代码。

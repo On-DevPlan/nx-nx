@@ -18,7 +18,11 @@ export const RIVE_BIN_ENV = 'RIVE_BIN';
 
 export interface RivexportConfig {
   project: string;
+  /** 产物目录：默认 <项目>/output，.rev 与 .riv 都落在这里 */
+  outDir: string;
   revPath: string;
+  /** 转换后下载的运行时文件：与 .rev 同目录、同基名 */
+  rivPath: string;
   site: string;
   email?: string;
   session: string;
@@ -31,6 +35,7 @@ export interface RivexportConfig {
 
 interface FileConfig {
   project?: string;
+  outDir?: string;
   rev?: string;
   site?: string;
   email?: string;
@@ -74,14 +79,17 @@ export function findRiveBin(explicit?: string): { bin: string; source: string } 
   return { bin: 'rive', source: 'path' };
 }
 
-/** 默认 .rev 落点：数据目录下的 rivexport/exports，不往业务项目里写构建产物。 */
-export function defaultRevPath(project: string): string {
-  const home = process.env.NX_NX_HOME ?? join(homedir(), '.nx-nx');
-  return join(home, 'rivexport', 'exports', basename(resolve(project)) + '.rev');
+/**
+ * 默认产物目录：<项目>/output。用户的要求很直接——「output 里面一个 rev 一个 riv」，
+ * 所以两个文件都按项目名放在同一处，后续分发直接拿整个 output 目录。
+ */
+export function defaultOutDir(project: string): string {
+  return join(resolve(project), 'output');
 }
 
 export interface ConfigInput {
   project?: string;
+  outDir?: string;
   rev?: string;
   site?: string;
   email?: string;
@@ -109,7 +117,9 @@ export function resolveConfig(input: ConfigInput = {}): RivexportConfig {
   };
 
   const project = resolve(pick('project', input.project, process.cwd(), 'cwd'));
-  const revPath = resolve(pick('rev', input.rev, defaultRevPath(project), 'default'));
+  const outDir = resolve(pick('outDir', input.outDir, defaultOutDir(project), 'default'));
+  const revPath = resolve(pick('rev', input.rev, join(outDir, basename(project) + '.rev'), 'default'));
+  const rivPath = revPath.replace(/\.rev$/i, '.riv');
   const site = pick('site', input.site, DEFAULT_SITE, 'default');
   const session = pick('session', input.session, 'rivexport', 'default');
 
@@ -138,7 +148,9 @@ export function resolveConfig(input: ConfigInput = {}): RivexportConfig {
 
   return {
     project,
+    outDir,
     revPath,
+    rivPath,
     site,
     email,
     session,

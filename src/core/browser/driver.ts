@@ -55,6 +55,8 @@ interface PageLike {
     };
   };
   screenshot(opts?: { path?: string }): Promise<unknown>;
+  // download 步骤需要等真实下载事件；老版本 Playwright 没有就报可操作的错。
+  waitForEvent?(name: string, opts?: { timeout?: number }): Promise<unknown>;
   accessibility?: { snapshot(opts?: unknown): Promise<unknown> };
   url(): string;
 }
@@ -220,6 +222,21 @@ async function runStep(
       const path = step.path ?? vars._screenshotPath;
       await page.screenshot({ path });
       return `截图 → ${path}`;
+    }
+    case 'download': {
+      requireSelector(step);
+      if (!step.path && !vars._downloadPath) throw external('download 步骤缺 path');
+      if (!page.waitForEvent) {
+        throw external('当前 Playwright 版本不支持 waitForEvent，无法接收下载');
+      }
+      const target = step.path ?? vars._downloadPath;
+      if (!target) throw external('download 步骤缺 path');
+      // 先挂监听再点击：下载可能在 click 返回前就触发，晚挂会漏掉事件。
+      const wait = page.waitForEvent('download', { timeout });
+      await page.click(step.selector, { timeout });
+      const dl = (await wait) as { saveAs(path: string): Promise<void>; suggestedFilename?(): string };
+      await dl.saveAs(target);
+      return `下载 → ${target}${dl.suggestedFilename ? `（${dl.suggestedFilename()}）` : ''}`;
     }
     case 'probe': {
       requireSelector(step);

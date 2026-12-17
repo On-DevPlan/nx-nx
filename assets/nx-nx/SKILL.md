@@ -26,7 +26,7 @@ description: 当用户要「用 nx-nx 生成一个 CLI + Web 面板项目」「�
 | git 分支迁移 / 抽提交 / 解冲突 | `git i`、`git extract-commits`、`git abort`、`git resolve-conflicts` | 动分支结构或处理冲突前 | A04 | `references/A04-git.md` |
 | 浏览器自动化 / 把网页操作变成一个编排节点 | `browser run`、`browser dry`、YAML workflow、`{{var}}`、面板「浏览器」看板 | 打开站点、登录、上传、点按钮这类整段操作 | A05 | `references/A05-browser.md` |
 | 把脚本和浏览器工作流串成一条命令 | `orchestrate run`、`orchestrate save`、面板「编排」画布 | 多步骤串联、定时/批处理前一键跑完 | A06 | `references/A06-orchestrate.md` |
-| 一条命令把 rive 项目 build 成 .rev 并上传 rivexport.ltd | `rivexport`、`--rev`、`RIVEXPORT_EMAIL`、rive CLI | 快速分发 / 换机导出 / 不想开 Rive 客户端 | A07 | `references/A07-rivexport.md` |
+| 一条命令把 rive 项目 build 成 .rev、上传转换并下载 .riv | `rivexport`、`--out-dir`、`RIVEXPORT_EMAIL`、rive CLI | 快速分发 / 换机导出 / 不想开 Rive 客户端 | A07 | `references/A07-rivexport.md` |
 | 选模板 / 看选项 / 预览 / 生成 | `template list`、`describe`、`preview`、`create` | 生成项目第一步 | B01 | `references/B01-template.md` |
 | 生成后装依赖 / 跑测试 / 起面板 | `pnpm install`、`pnpm test`、`pnpm dev`、`pnpm start` | 项目刚生成或初始化失败 | B02 | `references/B02-init.md` |
 
@@ -52,7 +52,7 @@ nx-nx browser run --name rivexport-convert --headed   # 有头模式：弹出窗
 nx-nx orchestrate resources
 nx-nx orchestrate run --name <编排名>
 
-# 一条命令分发（细节见 A07）：build 当前目录为 .rev → 浏览器上传 rivexport.ltd
+# 一条命令分发（细节见 A07）：build 当前目录为 .rev → 浏览器上传/转换/下载 .riv → ./output/
 nx-nx rivexport --email <RiveEdu 订单邮箱>
 ```
 

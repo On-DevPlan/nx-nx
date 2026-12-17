@@ -76,7 +76,10 @@ test('配置：缺省值、来源标注与 cli > env > file 优先级', () => {
       assert.equal(cfg.session, 'file-session');
       assert.equal(cfg.sources.session, 'file');
       assert.equal(cfg.site, 'https://rivexport.ltd/');
-      assert.equal(cfg.revPath, join(home, 'rivexport', 'exports', 'project.rev'));
+      assert.equal(cfg.outDir, join(project, 'output'));
+      assert.equal(cfg.revPath, join(project, 'output', 'project.rev'));
+      assert.equal(cfg.rivPath, join(project, 'output', 'project.riv'));
+      assert.equal(resolveConfig({ project, outDir: join(dir, 'dist') }).revPath, join(dir, 'dist', 'project.rev'));
       assert.equal(cfg.headless, true);
 
       const cli = resolveConfig({ project, email: 'cli@example.com', rev: join(dir, 'x.rev'), headless: false });
@@ -172,12 +175,16 @@ test('上传：把 .rev / 站点 / 邮箱 / 会话覆盖进工作流变量', asy
   writeFileSync(rev, 'REV');
   try {
     let seen;
+    const riv = join(dir, 'out', 'demo.riv');
     const fakeExecutor = async (workflow, opts) => {
       seen = { workflow, opts };
+      // 真实工作流会把下载落到 rivFile；测试里直接造出来，验证「产物存在才算成功」。
+      writeFileSync(opts.set.rivFile, 'RIV');
       return { ok: true, workflow: workflow.name, nodes: [], vars: opts.set };
     };
     const r = await uploadRev({
       revPath: rev,
+      rivPath: riv,
       site: 'http://127.0.0.1:1/',
       email: 'probe@example.com',
       session: 's1',
@@ -185,9 +192,11 @@ test('上传：把 .rev / 站点 / 邮箱 / 会话覆盖进工作流变量', asy
       executor: fakeExecutor,
     });
     assert.equal(r.ok, true);
-    assert.equal(seen.workflow.name, 'rivexport-convert');
+    assert.equal(r.rivSize, 3);
+    assert.equal(seen.workflow.name, 'rivexport-dispatch');
     assert.deepEqual(seen.opts.set, {
       revFile: rev,
+      rivFile: riv,
       site: 'http://127.0.0.1:1/',
       session: 's1',
       email: 'probe@example.com',
@@ -201,9 +210,9 @@ test('上传：把 .rev / 站点 / 邮箱 / 会话覆盖进工作流变量', asy
 test('上传：文件缺失 / 空文件直接拒；失败且没配邮箱时给出补邮箱的提示', async () => {
   const { dir, rev } = sandbox();
   mkdirSync(join(dir, 'out'), { recursive: true });
-  await assert.rejects(() => uploadRev({ revPath: rev, executor: async () => ({}) }), /不存在/);
+  await assert.rejects(() => uploadRev({ revPath: rev, rivPath: join(dir, 'a.riv'), executor: async () => ({}) }), /不存在/);
   writeFileSync(rev, '');
-  await assert.rejects(() => uploadRev({ revPath: rev, executor: async () => ({}) }), /空的/);
+  await assert.rejects(() => uploadRev({ revPath: rev, rivPath: join(dir, 'a.riv'), executor: async () => ({}) }), /空的/);
   try {
     writeFileSync(rev, 'REV');
     const failing = async () => ({
@@ -213,9 +222,18 @@ test('上传：文件缺失 / 空文件直接拒；失败且没配邮箱时给�
       vars: {},
       error: '等上传控件出现',
     });
-    const r = await uploadRev({ revPath: rev, executor: failing });
+    const r = await uploadRev({ revPath: rev, rivPath: join(dir, 'a.riv'), executor: failing });
     assert.equal(r.ok, false);
     assert.match(r.hint, /RIVEXPORT_EMAIL/);
+
+    // 步骤都成功但没下载到 .riv：不能算成功（产物是契约的一部分）。
+    const noRiv = await uploadRev({
+      revPath: rev,
+      rivPath: join(dir, 'missing.riv'),
+      executor: async (wf, opts) => ({ ok: true, workflow: wf.name, nodes: [], vars: opts.set }),
+    });
+    assert.equal(noRiv.ok, false);
+    assert.match(noRiv.hint, /没有下载到 \.riv/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

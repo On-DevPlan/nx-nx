@@ -20,6 +20,7 @@ export const browserStepSchema = z.object({
     'text', // 读取文本：selector → 写入 vars[as]
     'snapshot', // 记录当前页面可访问性快照到报告
     'screenshot', // 截图到 path（可插值）
+    'download', // 点击 selector 触发下载并存到 path（等真实 download 事件）
     'probe', // 探测 selector 是否存在 → 写入 vars[as]（"1"/"0"），用于条件分支
   ]),
   when: z.string().optional(), // 步骤级条件：不满足则跳过这一步（同节点级 when 语法）
@@ -30,7 +31,7 @@ export const browserStepSchema = z.object({
   as: z.string().optional(), // text 动作把结果写进哪个变量
   waitFor: z.enum(['visible', 'hidden', 'attached', 'detached']).optional(),
   waitForMs: z.number().nonnegative().optional(),
-  path: z.string().optional(), // screenshot 的落盘路径
+  path: z.string().optional(), // screenshot / download 的落盘路径
   label: z.string().optional(), // 报告里显示的名字
   timeout: z.number().positive().optional(), // 单步超时（毫秒）
 });

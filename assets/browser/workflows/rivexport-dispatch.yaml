@@ -1,0 +1,73 @@
+# RivExport 全自动分发：打开站点 → 未登录则登录 → 上传 .rev → 点「转换」→
+# 等转换完成 → 下载「无水印 .riv」到 rivFile。
+#
+# 与 rivexport-convert 的区别：那个只到「点击转换」，用于观察/半自动；
+# 这个把等待结果与下载也做成了步骤，是 `nx-nx rivexport` 的默认上传工作流。
+#
+# YAML 书写注意：
+#   - 标量以 {{ 开头会被 YAML 当成 flow mapping，模板变量必须加引号："{{site}}"
+#   - when 条件整段加引号："{{needsLogin}} == 1"
+#   - 含引号 / 冒号的选择器用单引号或双引号包住
+version: 1
+name: rivexport-dispatch
+description: '打开 RivExport → 登录 → 上传 .rev → 转换 → 等结果 → 下载无水印 .riv'
+vars:
+  site: https://rivexport.ltd/
+  email: flowot6@gmail.com
+  revFile: ''
+  rivFile: ''
+  session: rivexport
+nodes:
+  - id: rivexport
+    type: browser
+    config:
+      session: "{{session}}"
+      headless: true
+      channel: chrome
+      timeout: 120000
+      steps:
+        - action: open
+          url: "{{site}}"
+          label: '打开 RivExport'
+        - action: wait
+          waitForMs: 1000
+          label: '等页面脚本装载'
+        - action: probe
+          selector: 'form.login-form input.field[inputmode="email"]'
+          as: needsLogin
+          label: '探测是否未登录'
+        - action: fill
+          selector: 'form.login-form input.field[inputmode="email"]'
+          value: "{{email}}"
+          when: "{{needsLogin}} == 1"
+          label: '未登录 → 输入邮箱'
+        - action: click
+          selector: 'form.login-form button[type="submit"]'
+          when: "{{needsLogin}} == 1"
+          label: '未登录 → 点击「进入」'
+        - action: wait
+          selector: 'input[type="file"][accept=".rev"]'
+          waitFor: attached
+          label: '等上传控件出现（登录完成）'
+        - action: upload
+          selector: 'input[type="file"][accept=".rev"]'
+          files:
+            - "{{revFile}}"
+          label: '上传 .rev'
+        - action: wait
+          selector: "button:has-text('转换')"
+          waitFor: visible
+          label: '等转换按钮出现'
+        - action: click
+          selector: "button:has-text('转换')"
+          label: '点击「转换」'
+        - action: wait
+          selector: "button:has-text('下载无水印')"
+          waitFor: visible
+          timeout: 600000
+          label: '等转换完成（下载按钮出现）'
+        - action: download
+          selector: "button:has-text('下载无水印')"
+          path: "{{rivFile}}"
+          timeout: 120000
+          label: '下载无水印 .riv'

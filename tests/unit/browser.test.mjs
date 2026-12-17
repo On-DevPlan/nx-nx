@@ -511,3 +511,22 @@ test('CLI: 显式 --headed=false 等价于「不要有头」→ 无头（false �
   assert.equal(data.nodes[0].browser.headless, true);
   assert.equal(data.nodes[0].browser.modeSource, 'override');
 });
+
+test('内置 rivexport-dispatch：上传 → 转换 → 等结果 → 下载 .riv 的完整链', () => {
+  const { workflow, format } = loadWorkflow({ name: 'rivexport-dispatch' });
+  assert.equal(format, 'yaml');
+  assert.equal(workflow.nodes.length, 1);
+  const cfg = parseBrowserConfig(workflow.nodes[0].config);
+  assert.equal(cfg.session, '{{session}}');
+  assert.deepEqual(
+    cfg.steps.map((s) => s.action),
+    ['open', 'wait', 'probe', 'fill', 'click', 'wait', 'upload', 'wait', 'click', 'wait', 'download'],
+  );
+  const waitDone = cfg.steps[9];
+  assert.equal(waitDone.timeout, 600000);
+  const dl = cfg.steps[10];
+  assert.equal(dl.path, '{{rivFile}}');
+  assert.match(dl.selector, /下载无水印/);
+  // 下载步骤与其它步骤走同一张 schema，不需要额外解析分支
+  assert.equal(dl.timeout, 120000);
+});
