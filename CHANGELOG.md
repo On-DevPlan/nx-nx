@@ -1192,4 +1192,5 @@
   等待转换完成并下载运行时 `.riv`；产物落在 `<cwd>/output/`（一个 `.rev` 一个 `.riv`）。
   配置走 cli / 环境变量 / `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
 - 浏览器步骤新增 `download`（等真实 download 事件并 saveAs 到 path）；
-  新增内置工作流 `rivexport-dispatch`（上传 → 转换 → 等结果 → 下载）。
+  新增内置工作流 `rivexport-dispatch`（上传 → 转换 → 等任务行「下载」按钮 → 下载）。
+- 修复 browser 节点 `session` 未做 `{{var}}` 插值（把字面量 `{{session}}` 当会话目录名）。

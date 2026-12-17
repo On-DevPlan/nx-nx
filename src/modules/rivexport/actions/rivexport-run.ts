@@ -37,7 +37,7 @@ export default defineAction({
     headed: { type: 'boolean', hint: '上传阶段有头模式（看到浏览器窗口，便于观察登录）' },
     headless: { type: 'boolean', hint: '上传阶段无头模式（默认）' },
     'no-upload': { type: 'boolean', hint: '只构建，不上传' },
-    workflow: { type: 'string', hint: '上传用的浏览器工作流资源（默认 rivexport-convert）' },
+    workflow: { type: 'string', hint: '上传+转换+下载用的浏览器工作流资源（默认 rivexport-dispatch）' },
   },
 })(
   async (ctx, meta) => {

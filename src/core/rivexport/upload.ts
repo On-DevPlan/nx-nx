@@ -51,7 +51,7 @@ function hintFor(result: ExecutionResult, email: string | undefined): string | u
     return '转换没有在超时内完成，或下载按钮没出现：用 --headed 观察结果弹窗；大项目可在 rivexport-dispatch.yaml 调大该步 timeout。';
   }
   if (/waitForSelector|Timeout|timeout/i.test(text)) {
-    return '站点元素没按预期出现（可能改版或网络慢）：用 `browser dry --name rivexport-convert` 看步骤，必要时改工作流 YAML。';
+    return '站点元素没按预期出现（可能改版或网络慢）：用 `browser dry --name rivexport-dispatch` 看步骤，必要时改工作流 YAML。';
   }
   return undefined;
 }

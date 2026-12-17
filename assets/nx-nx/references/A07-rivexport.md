@@ -33,7 +33,7 @@ nx-nx rivexport
   └─ 阶段 2  upload  browser 工作流 rivexport-dispatch
                 打开站点 → 探测是否未登录 → 需要时填邮箱 →
                 等 input[type=file][accept=".rev"] → 上传 →
-                点「转换」→ 等「下载无水印 .riv」→ 下载到 output/<项目名>.riv
+                点「转换」→ 等任务行出现「下载」按钮 → 点它触发下载到 output/<项目名>.riv
 ```
 
 跑完 `<cwd>/output/` 里就是两个文件：`<项目名>.rev`（可编辑源文件）与
@@ -43,6 +43,8 @@ nx-nx rivexport
 设计要点：
 
 - 两个阶段可以单独跑：**构建失败不会去开浏览器**；上传失败时 `.rev` 还在，重试上传不用重建。
+- 日志：CLI 在整条链结束后一次性输出每一步结果（构建耗时 / 每步成功失败 / 产物路径）。
+- 会话变量插值：`session: "{{session}}"` 会先插值再落会话目录（修过一版把字面量当目录的坑）。
 - 上传/转换/下载阶段是 `browser` 模块的工作流资源
   （`assets/browser/workflows/rivexport-dispatch.yaml`），站点改版只改 YAML，不用动 TypeScript。
   半自动只想提交时可用 `rivexport-convert`（只到点击转换）配合 `--workflow`。
@@ -96,7 +98,9 @@ nx-nx rivexport
 - 全链路（build → 登录 → 上传 → 转换 → 下载）用本地假站跑通：`output/` 里同时出现
   `.rev`（6560 B）与 `.riv`（19 B），假站日志记录 `POST /login`、`POST /upload`、
   `POST /convert`、`GET /download` 四步。
-- **未对 rivexport.ltd 真站执行上传/下载**：本机没有该站登录态，首轮附件里的账号信息也缺失。
-  真站流程的 DOM 依据是站点打包后的前端代码（结果弹窗按钮文案「下载无水印 .riv」，
-  下载走 `a[download]`/blob），已写进工作流；首次可用 `--headed` 观察登录与结果弹窗。
-  若站点改版，改 `rivexport-dispatch.yaml` 的选择器即可，不用改代码。
+- 真站行为依据站点前端代码核对：任务行状态 `uploaded → queued → processing → done`，
+  `done` 后行内出现文字为「下载」的按钮；点击后前端先取 `GET /api/jobs/:id/download-url`，
+  有直链就触发下载，否则 fetch blob 后用 `a[download]` 保存为同名 `.riv`。
+  工作流等待并点击的就是这个「下载」按钮（`button:text-is('下载')`）。
+- 若站点改版，改 `rivexport-dispatch.yaml` 的选择器即可，不用改代码；
+  首次排查可用 `--headed` 看页面处于哪一步。

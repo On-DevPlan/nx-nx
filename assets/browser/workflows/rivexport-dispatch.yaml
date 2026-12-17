@@ -1,5 +1,5 @@
 # RivExport 全自动分发：打开站点 → 未登录则登录 → 上传 .rev → 点「转换」→
-# 等转换完成 → 下载「无水印 .riv」到 rivFile。
+# 等转换完成（任务行出现「下载」按钮）→ 点它下载 .riv 到 rivFile。
 #
 # 与 rivexport-convert 的区别：那个只到「点击转换」，用于观察/半自动；
 # 这个把等待结果与下载也做成了步骤，是 `nx-nx rivexport` 的默认上传工作流。
@@ -62,12 +62,12 @@ nodes:
           selector: "button:has-text('转换')"
           label: '点击「转换」'
         - action: wait
-          selector: "button:has-text('下载无水印')"
+          selector: "button:text-is('下载')"
           waitFor: visible
           timeout: 600000
-          label: '等转换完成（下载按钮出现）'
+          label: '等转换完成（任务行出现「下载」按钮）'
         - action: download
-          selector: "button:has-text('下载无水印')"
+          selector: "button:text-is('下载')"
           path: "{{rivFile}}"
           timeout: 120000
-          label: '下载无水印 .riv'
+          label: '下载转换产物 .riv'

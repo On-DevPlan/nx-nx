@@ -524,9 +524,40 @@ test('内置 rivexport-dispatch：上传 → 转换 → 等结果 → 下载 .ri
   );
   const waitDone = cfg.steps[9];
   assert.equal(waitDone.timeout, 600000);
+  assert.match(waitDone.selector, /text-is\('下载'\)/);
   const dl = cfg.steps[10];
   assert.equal(dl.path, '{{rivFile}}');
-  assert.match(dl.selector, /下载无水印/);
+  assert.match(dl.selector, /text-is\('下载'\)/);
   // 下载步骤与其它步骤走同一张 schema，不需要额外解析分支
   assert.equal(dl.timeout, 120000);
+});
+
+
+test('session 也做 {{var}} 插值（不再把字面量 {{session}} 当目录名）', async () => {
+  const wf = parseWorkflow({
+    version: 1,
+    name: 'sess',
+    vars: { session: 'demo-sess' },
+    nodes: [
+      {
+        id: 'n',
+        type: 'browser',
+        config: { session: '{{session}}', steps: [{ action: 'open', url: 'https://x' }] },
+      },
+    ],
+  });
+  assert.equal(previewWorkflow(wf).nodes[0].browser.session, 'demo-sess');
+  let seen;
+  const fake = async (_steps, opts) => {
+    seen = opts;
+    return { ok: true, steps: [], vars: {} };
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'nxnx-sess-'));
+  try {
+    await executeWorkflow(wf, { driver: fake, homeDir: dir });
+    assert.match(seen.sessionDir, /demo-sess$/);
+    assert.doesNotMatch(seen.sessionDir, /\{\{/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

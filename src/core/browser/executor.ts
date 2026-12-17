@@ -85,8 +85,10 @@ export async function executeWorkflow(workflow: Workflow, opts: ExecOptions = {}
     if (node.type === 'browser') {
       const raw = parseBrowserConfig(node.config);
       const steps = interpolate(raw.steps, vars);
+      // session 也能带 {{var}}（如 session: "{{session}}" 由 --set 指定）；
+      // 不插值会把字面量 "{{session}}" 当成会话目录名。
       const sessionDir = raw.session
-        ? sessionPath(raw.session, opts)
+        ? sessionPath(interpolate(raw.session, vars), opts)
         : opts.sessionDir;
       const mode = resolveBrowserMode({ override: opts.headless, workflow: raw.headless });
       const result = await driver(steps, {
