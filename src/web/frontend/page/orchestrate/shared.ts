@@ -3,21 +3,12 @@ import type { DispatchResult } from '../../../../modules/orchestrate/service.js'
 import type { Orchestration } from '../../../../core/orchestrate/schema.js';
 
 export const NODE_W = 216;
-export const NODE_H = 76;
 
 export type RunRes = Extract<DispatchResult, { op: 'run' }>;
 export type NodeRun = RunRes['nodes'][number];
 
 export function errMsg(e: unknown): string {
   return String((e as { message?: string } | undefined)?.message || e);
-}
-
-/** 节点 id 只用 n1、n2…：画布上可读，且不会和资源名混在一起。 */
-export function nextId(flow: Orchestration): string {
-  let i = 1;
-  const ids = new Set(flow.nodes.map((n) => n.id));
-  while (ids.has(`n${i}`)) i += 1;
-  return `n${i}`;
 }
 
 /**

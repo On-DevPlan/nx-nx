@@ -18,6 +18,7 @@ const { parseOrchestration, chainOrder } = await import(
 const { executeOrchestration } = await import(
   new URL('../../src/core/orchestrate/executor.ts', import.meta.url).href
 );
+const graph = await import(new URL('../../src/core/orchestrate/graph.ts', import.meta.url).href);
 const store = await import(new URL('../../src/core/orchestrate/store.ts', import.meta.url).href);
 const { dispatch, render, resources } = await import(
   new URL('../../src/modules/orchestrate/service.ts', import.meta.url).href
@@ -68,6 +69,96 @@ test('单链：按连线求顺序；分支 / 环 / 孤立节点都直接报错',
 test('空编排合法（新建后先保存，画布还没加节点）', () => {
   const { order } = parseOrchestration({ version: 1, name: 'empty', nodes: [], edges: [] });
   assert.deepEqual(order, []);
+});
+
+test('画布编辑：连边守住单链（重复 / 多条出入边 / 自连 / 成环都拒绝）', () => {
+  // 编辑函数只做增量校验，故意用「a→b 的半成品」测试——真实保存前还有全量校验兜底。
+  const flow = baseFlow({ edges: [{ from: 'a', to: 'b' }] });
+
+  // a→b 已存在，再连同一条边
+  assert.throws(() => graph.connectEdge(flow, 'a', 'b'), /已存在/);
+  // a 已有出边
+  assert.throws(() => graph.connectEdge(flow, 'a', 'c'), /已有出边/);
+  // b 已有入边
+  assert.throws(() => graph.connectEdge(flow, 'c', 'b'), /已有入边/);
+  // 自连
+  assert.throws(() => graph.connectEdge(flow, 'c', 'c'), /连到自己/);
+  // 成环：c→a 后 a→b→c… 这里先接 b→c，再试 c→a
+  const chained = graph.connectEdge(flow, 'b', 'c');
+  assert.deepEqual(chained.edges, [
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'c' },
+  ]);
+  assert.throws(() => graph.connectEdge(chained, 'c', 'a'), /成环/);
+  // 不存在的节点
+  assert.throws(() => graph.connectEdge(flow, 'a', 'zzz'), /节点不存在/);
+});
+
+test('画布编辑：删节点接回链路、删边、移动夹紧、加节点自动接链尾', () => {
+  const flow = parseOrchestration(baseFlow()).flow;
+  const cut = graph.removeNode(flow, 'b');
+  assert.deepEqual(
+    cut.nodes.map((n) => n.id),
+    ['a', 'c'],
+  );
+  assert.deepEqual(cut.edges, [{ from: 'a', to: 'c' }]);
+
+  // 删头 / 尾不会留下悬空边
+  assert.deepEqual(graph.removeNode(flow, 'a').edges, [{ from: 'b', to: 'c' }]);
+  assert.deepEqual(graph.removeNode(flow, 'c').edges, [{ from: 'a', to: 'b' }]);
+
+  // 删边：命中才变；不存在的边原样返回同一对象
+  assert.deepEqual(graph.removeEdge(flow, 'a', 'b').edges, [{ from: 'b', to: 'c' }]);
+  assert.equal(graph.removeEdge(flow, 'c', 'a'), flow);
+
+  // 移动：取整 + 负坐标夹到 0
+  const moved = graph.moveNode(flow, 'a', -12.6, 33.4);
+  assert.deepEqual(
+    moved.nodes.find((n) => n.id === 'a'),
+    { ...flow.nodes[0], x: 0, y: 33 },
+  );
+
+  // 加节点：接在链尾，并给出不重叠的落点
+  const added = graph.addNode(flow, {
+    id: graph.nextNodeId(flow),
+    type: 'script',
+    x: graph.nextNodePosition(flow).x,
+    y: graph.nextNodePosition(flow).y,
+    config: { script: 'three', args: [] },
+  });
+  assert.equal(added.nodes.at(-1).id, 'n1');
+  assert.deepEqual(added.edges.at(-1), { from: 'c', to: 'n1' });
+  assert.equal(graph.nextNodeId(added), 'n2');
+  // 空编排：加第一个节点不产生边
+  const fresh = parseOrchestration({ version: 1, name: 'fresh', nodes: [], edges: [] }).flow;
+  assert.deepEqual(
+    graph.addNode(fresh, { id: 'n1', type: 'script', x: 0, y: 0, config: { script: 's', args: [] } }).edges,
+    [],
+  );
+});
+
+test('画布编辑：整理布局按链顺序竖直排开（链路不合法时退回数组顺序）', () => {
+  const flow = parseOrchestration(
+    baseFlow({
+      nodes: baseFlow().nodes.map((n, i) => ({ ...n, x: 500 - i * 40, y: 300 })),
+    }),
+  ).flow;
+  const arranged = graph.arrangeChain(flow);
+  assert.deepEqual(
+    arranged.nodes.map((n) => [n.id, n.x, n.y]),
+    [
+      ['a', 40, 28],
+      ['b', 40, 144],
+      ['c', 40, 260],
+    ],
+  );
+
+  // 坏链路：chainOrder 抛错，但布局仍按 nodes 数组顺序给出（不阻断编辑）
+  const broken = baseFlow({ edges: [] });
+  assert.deepEqual(
+    graph.arrangeChain(broken).nodes.map((n) => n.y),
+    [28, 144, 260],
+  );
 });
 
 test('执行器：脚本与浏览器节点按链顺序跑，资源名原样交给 runner', async () => {

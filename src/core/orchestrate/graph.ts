@@ -1,0 +1,145 @@
+// 画布编辑的纯函数：加节点 / 连边 / 删边 / 删节点 / 移动。
+//
+// 为什么放在 core 而不是前端：这些操作全都在维护「单链」这条硬约束
+// （一个节点最多一进一出、无环）。画布、CLI、单测共用同一份规则，
+// 才能保证「画布上能拼出来的结构」和「执行器肯跑的结构」是同一套。
+//
+// 约束细节与 schema.chainOrder 对齐：这里只做**编辑期**的增量校验，
+// 全量校验仍然由 parseOrchestration / chainOrder 在保存与运行时兜底。
+import { badInput, notFound } from '../errors/index.js';
+import {
+  appendEdge,
+  chainOrder,
+  type Orchestration,
+  type OrchestrationEdge,
+  type OrchestrationNode,
+} from './schema.js';
+
+function findByNode(flow: Orchestration, id: string): OrchestrationNode {
+  const node = flow.nodes.find((n) => n.id === id);
+  if (!node) throw notFound(`节点不存在: ${id}`);
+  return node;
+}
+
+/** 人读的节点称呼：标题优先，其次 id。 */
+function label(node: OrchestrationNode): string {
+  return node.title || node.id;
+}
+
+/**
+ * 连一条 from → to 的边，并就地检查单链约束。
+ * 失败时抛出可直接展示给用户的原因（画布把它放进 Alert）。
+ */
+export function connectEdge(flow: Orchestration, from: string, to: string): Orchestration {
+  if (from === to) throw badInput('节点不能连到自己');
+
+  const a = findByNode(flow, from);
+  const b = findByNode(flow, to);
+
+  if (flow.edges.some((e) => e.from === from && e.to === to)) {
+    throw badInput(`连线已存在：${label(a)} → ${label(b)}`);
+  }
+  const out = flow.edges.find((e) => e.from === from);
+  if (out) {
+    const tail = flow.nodes.find((n) => n.id === out.to);
+    throw badInput(`「${label(a)}」已有出边 → ${tail ? label(tail) : out.to}；单链只允许一出一进`);
+  }
+  const inc = flow.edges.find((e) => e.to === to);
+  if (inc) {
+    const head = flow.nodes.find((n) => n.id === inc.from);
+    throw badInput(`「${label(b)}」已有入边 ← ${head ? label(head) : inc.from}；单链只允许一出一进`);
+  }
+  if (reaches(flow, to, from)) {
+    throw badInput(`连线会成环：${label(a)} → ${label(b)} 已经能绕回 ${label(a)}`);
+  }
+
+  return { ...flow, edges: [...flow.edges, { from, to }] };
+}
+
+/** to 沿出边能否走到 target？用于连接前的成环检测。 */
+export function reaches(flow: Orchestration, from: string, target: string): boolean {
+  const out = new Map(flow.edges.map((e) => [e.from, e.to]));
+  const seen = new Set<string>();
+  let cur: string | undefined = from;
+  while (cur && !seen.has(cur)) {
+    if (cur === target) return true;
+    seen.add(cur);
+    cur = out.get(cur);
+  }
+  return false;
+}
+
+/** 删一条边；不存在时原样返回（画布的 Delete 可能重复触发）。 */
+export function removeEdge(flow: Orchestration, from: string, to: string): Orchestration {
+  const edges = flow.edges.filter((e) => !(e.from === from && e.to === to));
+  return edges.length === flow.edges.length ? flow : { ...flow, edges };
+}
+
+/**
+ * 删节点并把链路接回去：A → X → B 删 X 后变成 A → B。
+ * 只删头/尾节点时直接断开即可，不会留下悬空边。
+ */
+export function removeNode(flow: Orchestration, id: string): Orchestration {
+  findByNode(flow, id);
+  const incoming = flow.edges.find((e) => e.to === id);
+  const outgoing = flow.edges.find((e) => e.from === id);
+  const edges: OrchestrationEdge[] = flow.edges.filter((e) => e.from !== id && e.to !== id);
+  if (incoming && outgoing && incoming.from !== outgoing.to) {
+    edges.push({ from: incoming.from, to: outgoing.to });
+  }
+  return { ...flow, nodes: flow.nodes.filter((n) => n.id !== id), edges };
+}
+
+/** 移动节点：画布坐标是纯展示，只做取整与负坐标夹紧。 */
+export function moveNode(flow: Orchestration, id: string, x: number, y: number): Orchestration {
+  findByNode(flow, id);
+  const nx = Math.max(0, Math.round(x));
+  const ny = Math.max(0, Math.round(y));
+  return {
+    ...flow,
+    nodes: flow.nodes.map((n) => (n.id === id ? { ...n, x: nx, y: ny } : n)),
+  };
+}
+
+/**
+ * 加节点并自动接在链尾——「从资源面板点一下就能直接跑」。
+ * 原链路已经坏掉时不添乱（appendEdge 会返回空），交给保存时的校验报出来。
+ */
+export function addNode(flow: Orchestration, node: OrchestrationNode): Orchestration {
+  if (flow.nodes.some((n) => n.id === node.id)) throw badInput(`节点 id 重复: ${node.id}`);
+  return { ...flow, nodes: [...flow.nodes, node], edges: [...flow.edges, ...appendEdge(flow, node.id)] };
+}
+
+/** 节点 id 只用 n1、n2…：画布上可读，也不会和资源名混在一起。 */
+export function nextNodeId(flow: Orchestration): string {
+  let i = 1;
+  const ids = new Set(flow.nodes.map((n) => n.id));
+  while (ids.has(`n${i}`)) i += 1;
+  return `n${i}`;
+}
+
+/** 自动排列的步长：与画布节点卡高度（76）+ 40 间距对齐。 */
+const LAYOUT_X = 40;
+const LAYOUT_Y = 28;
+const LAYOUT_GAP = 116;
+
+/** 新节点的落点：接在已有节点最下方，避开手动拖过的位置。 */
+export function nextNodePosition(flow: Orchestration): { x: number; y: number } {
+  if (!flow.nodes.length) return { x: LAYOUT_X, y: LAYOUT_Y };
+  return { x: LAYOUT_X, y: Math.max(...flow.nodes.map((n) => n.y)) + LAYOUT_GAP };
+}
+
+/**
+ * 「整理布局」：按链顺序竖直排开。
+ * 连线乱拖之后一键回到能读的样子；链路本身不合法时按数组顺序排（不阻断编辑）。
+ */
+export function arrangeChain(flow: Orchestration): Orchestration {
+  let order: OrchestrationNode[];
+  try {
+    order = chainOrder(flow);
+  } catch {
+    order = flow.nodes;
+  }
+  const place = new Map(order.map((n, i) => [n.id, { x: LAYOUT_X, y: LAYOUT_Y + i * LAYOUT_GAP }]));
+  return { ...flow, nodes: flow.nodes.map((n) => ({ ...n, ...(place.get(n.id) ?? {}) })) };
+}

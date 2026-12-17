@@ -160,3 +160,65 @@ test('编排页：资源面板加成节点、保存后刷新链路仍在', async
   await expect(page.locator('.oc-node')).toHaveCount(2);
   await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
 });
+
+test('编排页：React Flow 画布——删边 / 拖端口重连 / 单链保护 / 变量落盘', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '编排', exact: true }).click();
+  const main = page.locator('main.content');
+
+  // 新建一条编排并加两个节点（第二个自动接在链尾）
+  await page.getByPlaceholder('新编排名（字母/数字/-_）').fill('e2e-edit');
+  await main.getByRole('button', { name: '新建' }).click();
+  await page.locator('.oc-res-item', { hasText: 'sync-nx-skills' }).getByRole('button').click();
+  await page.locator('.oc-res-item', { hasText: 'sync-nx-skills' }).getByRole('button').click();
+  await expect(page.locator('.oc-node')).toHaveCount(2);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+
+  // 选中边按 Delete：只删边，不删节点
+  await page.locator('.react-flow__edge').first().click({ force: true });
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+  await expect(page.locator('.oc-node')).toHaveCount(2);
+
+  // 从 n1 底部端口拖到 n2 顶部端口：重新连成单链
+  const from = await page.locator('.react-flow__node[data-id="n1"] .react-flow__handle-bottom').boundingBox();
+  const to = await page.locator('.react-flow__node[data-id="n2"] .react-flow__handle-top').boundingBox();
+  expect(from && to).toBeTruthy();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
+
+  // 再连一条重复的：画布拒绝并把原因说清楚
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator('.ant-alert-warning')).toContainText('连线已存在');
+
+  // 资源面板可筛选
+  await page.getByPlaceholder('筛资源（名称 / 描述）').fill('rivexport');
+  await expect(page.locator('.oc-res-item', { hasText: 'sync-nx-skills' })).toHaveCount(0);
+  await page.getByPlaceholder('筛资源（名称 / 描述）').fill('');
+
+  // 流程变量：加一行并改名，值里可引用内置变量
+  await page.locator('.oc-vars-head').getByRole('button').click();
+  await page.getByLabel('变量名').fill('outDir');
+  await page.getByLabel('变量名').press('Enter');
+  await page.getByLabel('变量 outDir 的值').fill('{{cwd}}/out');
+  await main.getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.oc-canvas-card')).not.toContainText('未保存');
+
+  // 刷新后变量随编排落盘
+  await page.reload();
+  await nav(page).getByRole('button', { name: '编排', exact: true }).click();
+  await expect(page.getByLabel('变量 outDir 的值')).toHaveValue('{{cwd}}/out');
+
+  // 选中节点按 Delete：链路接回去（n1 删掉后只剩 n2）
+  await page.locator('.react-flow__node[data-id="n1"]').click();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.oc-node')).toHaveCount(1);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+});

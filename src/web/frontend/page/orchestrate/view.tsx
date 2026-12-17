@@ -1,25 +1,40 @@
 // 工作流编排画布（参考 coze 工作流编辑器的三栏形态）：
 //   左「编排列表」/「资源面板」：脚本与浏览器工作流都是可加成节点的资源
-//   中「画布」：节点卡片 + 连线，节点可拖动，位置随编排保存
-//   右「节点配置」：所选节点的资源引用与参数
+//   中「画布」：React Flow 节点图，可拖动 / 缩放 / 平移 / 从端口拖线
+//   右「节点配置」：所选节点的资源引用与参数；流程变量与描述在下方常驻
 //
 // 执行语义是**单链**：连线顺序就是运行顺序；分支由脚本自己写，画布不假装支持 DAG。
+// 连线的合法性统一交给 core/orchestrate/graph.ts 判定，这里只负责把原因展示出来。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Badge, Button, Card, Empty, Input, Popconfirm, Space, Spin, Tag, Tooltip } from 'antd';
 import {
+  ApartmentOutlined,
   DeleteOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
+  SearchOutlined,
 } from '@ant-design/icons';
 import { CliHints } from '../../components/CliHints.js';
 import { useStore } from '../../store.js';
 import type { DispatchResult, Resources } from '../../../../modules/orchestrate/service.js';
 import type { Orchestration, OrchestrationNode } from '../../../../core/orchestrate/schema.js';
+import {
+  addNode as addNodeToFlow,
+  arrangeChain,
+  connectEdge,
+  moveNode,
+  nextNodeId,
+  nextNodePosition,
+  removeEdge,
+  removeNode as removeNodeFromFlow,
+} from '../../../../core/orchestrate/graph.js';
 import { Canvas } from './canvas.js';
 import { EmptyInspector, NodeInspector } from './inspector.js';
-import { chainOf, errMsg, nextId, type NodeRun, type RunRes } from './shared.js';
+import { FlowVarsEditor } from './vars-panel.js';
+import { RunPanel } from './run-panel.js';
+import { chainOf, errMsg, type NodeRun, type RunRes } from './shared.js';
 
 type ListRes = Extract<DispatchResult, { op: 'list' }>;
 
@@ -34,8 +49,10 @@ export default function OrchestrateView() {
   const [flow, setFlow] = useState<Orchestration | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const [q, setQ] = useState('');
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState('');
+  const [hint, setHint] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<'' | 'save' | 'run'>('');
   const [runRes, setRunRes] = useState<RunRes | null>(null);
@@ -101,31 +118,43 @@ export default function OrchestrateView() {
 
   const addNode = (type: 'script' | 'browser', name: string) => {
     if (!flow) return;
-    const id = nextId(flow);
-    const order = chainOf(flow);
-    const tail = order[order.length - 1];
-    const pos = { x: 40, y: 28 + order.length * 116 };
+    const id = nextNodeId(flow);
+    const pos = nextNodePosition(flow);
     const node: OrchestrationNode =
       type === 'script'
         ? { id, type: 'script', title: name, ...pos, config: { script: name, args: [] } }
         : { id, type: 'browser', title: name, ...pos, config: { workflow: name, vars: {} } };
-    patchFlow({
-      ...flow,
-      nodes: [...flow.nodes, node],
-      edges: tail ? [...flow.edges, { from: tail, to: id }] : flow.edges,
-    });
+    patchFlow(addNodeToFlow(flow, node));
     setNodeId(id);
+    setHint('');
   };
 
   const removeNode = (id: string) => {
     if (!flow) return;
-    const incoming = flow.edges.find((e) => e.to === id);
-    const outgoing = flow.edges.find((e) => e.from === id);
-    const edges = flow.edges.filter((e) => e.from !== id && e.to !== id);
-    // 断开后重接：A → X → B 删 X 后变成 A → B，保持单链。
-    if (incoming && outgoing) edges.push({ from: incoming.from, to: outgoing.to });
-    patchFlow({ ...flow, nodes: flow.nodes.filter((n) => n.id !== id), edges });
-    setNodeId(null);
+    patchFlow(removeNodeFromFlow(flow, id));
+    setNodeId((cur) => (cur === id ? null : cur));
+  };
+
+  /** 画布上从端口拖出的连线：单链约束由 core 判定，失败原因原样展示。 */
+  const connect = (from: string, to: string) => {
+    if (!flow) return;
+    try {
+      patchFlow(connectEdge(flow, from, to));
+      setHint('');
+    } catch (e) {
+      setHint(errMsg(e));
+    }
+  };
+
+  const disconnect = (from: string, to: string) => {
+    if (!flow) return;
+    patchFlow(removeEdge(flow, from, to));
+    setHint('');
+  };
+
+  const dragNode = (id: string, x: number, y: number) => {
+    if (!flow) return;
+    patchFlow(moveNode(flow, id, x, y));
   };
 
   const createFlow = async () => {
@@ -195,6 +224,19 @@ export default function OrchestrateView() {
   );
   const node = flow?.nodes.find((n) => n.id === nodeId) ?? null;
 
+  // 资源面板搜索：脚本与浏览器共用一份关键字（名字 + 描述 + 用途）。
+  const keyword = q.trim().toLowerCase();
+  const hit = (...fields: (string | undefined)[]) =>
+    !keyword || fields.some((f) => (f ?? '').toLowerCase().includes(keyword));
+  const shownScripts = useMemo(
+    () => resources.scripts.filter((s) => hit(s.name, s.description, s.usage)),
+    [resources.scripts, keyword],
+  );
+  const shownBrowsers = useMemo(
+    () => resources.browsers.filter((b) => hit(b.name, b.description)),
+    [resources.browsers, keyword],
+  );
+
   return (
     <div className="oc-grid">
       <Card
@@ -250,11 +292,20 @@ export default function OrchestrateView() {
         title="资源"
         extra={<Badge count={resources.scripts.length + resources.browsers.length} color="#8b9096" />}
       >
+        <Input
+          size="small"
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="筛资源（名称 / 描述）"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          style={{ marginBottom: 8 }}
+        />
         <div className="oc-res-head">
           <Tag color="blue">脚本</Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
-        {resources.scripts.map((s) => (
+        {shownScripts.map((s) => (
           <div className="oc-res-item" key={'s-' + s.name}>
             <div className="oc-res-main">
               <div className="oc-res-name mono">{s.name}</div>
@@ -271,13 +322,15 @@ export default function OrchestrateView() {
             </Tooltip>
           </div>
         ))}
-        {!resources.scripts.length && <div className="muted">（没有可运行的脚本）</div>}
+        {!shownScripts.length && (
+          <div className="muted">{resources.scripts.length ? '（没有匹配的脚本）' : '（没有可运行的脚本）'}</div>
+        )}
 
         <div className="oc-res-head" style={{ marginTop: 12 }}>
           <Tag color="green">浏览器自动化</Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
-        {resources.browsers.map((b) => (
+        {shownBrowsers.map((b) => (
           <div className="oc-res-item" key={'b-' + b.name}>
             <div className="oc-res-main">
               <div className="oc-res-name mono">
@@ -299,7 +352,9 @@ export default function OrchestrateView() {
             </Tooltip>
           </div>
         ))}
-        {!resources.browsers.length && <div className="muted">（没有浏览器工作流）</div>}
+        {!shownBrowsers.length && (
+          <div className="muted">{resources.browsers.length ? '（没有匹配的浏览器工作流）' : '（没有浏览器工作流）'}</div>
+        )}
         <CliHints module="orchestrate" />
       </Card>
 
@@ -316,6 +371,16 @@ export default function OrchestrateView() {
         extra={
           <Space size={6} className="oc-toolbar">
             {order.length > 0 && <span className="muted oc-chain">链路: {order.join(' → ')}</span>}
+            <Tooltip title="按链顺序竖直排列节点">
+              <Button
+                size="small"
+                icon={<ApartmentOutlined />}
+                disabled={!flow || !flow.nodes.length}
+                onClick={() => flow && patchFlow(arrangeChain(flow))}
+              >
+                整理
+              </Button>
+            </Tooltip>
             <Button
               size="small"
               icon={<SaveOutlined />}
@@ -356,12 +421,14 @@ export default function OrchestrateView() {
         }
       >
         {err && <Alert type="error" showIcon message={err} style={{ marginBottom: 8 }} />}
-        {runRes && (
+        {hint && (
           <Alert
-            type={runRes.ok ? 'success' : 'error'}
+            type="warning"
             showIcon
+            closable
+            message={hint}
+            onClose={() => setHint('')}
             style={{ marginBottom: 8 }}
-            message={runRes.ok ? '编排运行完成' : `编排运行失败：${runRes.error ?? '未知错误'}`}
           />
         )}
         {loading && (
@@ -383,9 +450,13 @@ export default function OrchestrateView() {
             selected={nodeId}
             runById={runById}
             onSelect={setNodeId}
-            onMove={(id, x, y) => patchNode(id, { x, y })}
+            onMove={dragNode}
+            onConnect={connect}
+            onRemoveNode={removeNode}
+            onRemoveEdge={disconnect}
           />
         )}
+        {!loading && flow && runRes && <RunPanel res={runRes} />}
       </Card>
 
       <Card size="small" className="oc-inspector" title="节点配置">
@@ -411,6 +482,7 @@ export default function OrchestrateView() {
                 onChange={(e) => patchFlow({ ...flow, description: e.target.value })}
               />
             </div>
+            <FlowVarsEditor flow={flow} onChange={(vars) => patchFlow({ ...flow, vars })} />
           </div>
         )}
       </Card>
