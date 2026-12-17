@@ -11,7 +11,7 @@ test.describe.configure({ mode: 'serial' });
 
 const nav = (page) => page.locator('aside.side .side-nav');
 
-test('左侧导航：四个页面都能打开', async ({ page }) => {
+test('左侧导航：五个页面都能打开', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.side')).toBeVisible();
   await expect(nav(page).getByRole('button', { name: '新建项目', exact: true })).toBeVisible();
@@ -20,6 +20,7 @@ test('左侧导航：四个页面都能打开', async ({ page }) => {
     ['模板', /模板/],
     ['脚本', /脚本/],
     ['浏览器', /步骤看板|浏览器|工作流/],
+    ['编排', /资源|画布|编排/],
     ['新建项目', /新建项目|模板/],
   ]) {
     await nav(page).getByRole('button', { name, exact: true }).click();
@@ -121,4 +122,37 @@ test('浏览器页：有头/无头开关生效并在刷新后保留', async ({ p
   // 切回跟随默认，避免污染后续用例
   await page.locator('.bw-run-bar').getByText('跟随默认', { exact: true }).click();
   await expect(page.locator('.bw-node-meta')).toContainText('无头');
+});
+
+
+test('编排页：资源面板加成节点、保存后刷新链路仍在', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '编排', exact: true }).click();
+  const main = page.locator('main.content');
+  await expect(main).toContainText('资源');
+  await expect(main).toContainText('rivexport-convert');
+
+  // 新建一条编排
+  await page.getByPlaceholder('新编排名（字母/数字/-_）').fill('e2e-flow');
+  await main.getByRole('button', { name: '新建' }).click();
+  await expect(page.locator('.oc-chain')).toHaveCount(0);
+
+  // 脚本资源 → 节点 1；浏览器资源 → 节点 2，自动接成单链
+  await page.locator('.oc-res-item', { hasText: 'sync-nx-skills' }).getByRole('button').click();
+  await page.locator('.oc-res-item', { hasText: 'rivexport-convert' }).getByRole('button').click();
+  await expect(page.locator('.oc-node')).toHaveCount(2);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
+
+  // 保存：未保存标记消失，列表里出现这条编排
+  await expect(page.locator('.oc-canvas-card')).toContainText('未保存');
+  await main.getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.oc-canvas-card')).not.toContainText('未保存');
+  await expect(page.locator('.oc-flows')).toContainText('e2e-flow');
+
+  // 刷新后仍是同一条链路
+  await page.reload();
+  await nav(page).getByRole('button', { name: '编排', exact: true }).click();
+  await expect(page.locator('.oc-flows')).toContainText('e2e-flow');
+  await expect(page.locator('.oc-node')).toHaveCount(2);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
 });

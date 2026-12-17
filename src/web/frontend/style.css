@@ -770,3 +770,106 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 /* 浏览器页：运行按钮左侧的模式开关 */
 .bw-run-bar { flex-wrap: wrap; justify-content: flex-end; }
 .bw-mode-help { color: var(--mid); cursor: help; }
+
+/* ---- 编排画布（参考 coze 工作流编辑器：资源面板 / 画布 / 节点配置） ---- */
+.oc-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 210px) minmax(200px, 250px) minmax(420px, 1fr) minmax(260px, 320px);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1400px) {
+  .oc-grid { grid-template-columns: minmax(170px, 210px) minmax(200px, 250px) minmax(380px, 1fr); }
+  .oc-inspector { grid-column: 1 / -1; }
+}
+@media (max-width: 1100px) {
+  .oc-grid { grid-template-columns: 1fr; }
+}
+.oc-flows .ant-card-body { display: flex; flex-direction: column; padding: 8px; }
+.oc-flow-meta { font-size: 11px; margin-top: 2px; }
+.oc-res .ant-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+.oc-res-head { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 2px; }
+.oc-res-item { display: flex; align-items: flex-start; gap: 4px; padding: 4px 0; border-bottom: 1px dashed var(--line, #e8e8e8); }
+.oc-res-main { min-width: 0; flex: 1; }
+.oc-res-name { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.oc-res-desc, .oc-res-meta { font-size: 11px; line-height: 16px; }
+.oc-res .cli-hint { margin-top: 8px; }
+
+.oc-canvas-card .ant-card-body { padding: 0; }
+.oc-chain { font-size: 11px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-canvas {
+  position: relative;
+  overflow: auto;
+  max-height: 72vh;
+  min-height: 420px;
+  background-color: #fbfbfa;
+  background-image: radial-gradient(#d9d9d6 1px, transparent 1px);
+  background-size: 16px 16px;
+  border-radius: 6px;
+}
+.oc-canvas-inner { position: relative; }
+.oc-edges { position: absolute; inset: 0; pointer-events: none; }
+.oc-edge { fill: none; stroke: #9aa0a6; stroke-width: 1.6; }
+.oc-canvas-empty { position: absolute; left: 24px; top: 24px; font-size: 12px; }
+
+.oc-node {
+  position: absolute;
+  background: #fff;
+  border: 1px solid #d9d9d6;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  cursor: pointer;
+  user-select: none;
+}
+.oc-node.is-selected { border-color: var(--ink, #1f2328); box-shadow: 0 0 0 2px rgba(31, 35, 40, 0.12); }
+.oc-node.is-script { border-left: 3px solid #5a5f66; }
+.oc-node.is-browser { border-left: 3px solid #2f7d4f; }
+.oc-node.is-ok { border-color: #7f858c; }
+.oc-node.is-failed { border-color: var(--bad, #c0392b); }
+.oc-node-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #f0f0ee;
+  cursor: grab;
+}
+.oc-node-head:active { cursor: grabbing; }
+.oc-node-index {
+  flex: 0 0 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: #ececea;
+  color: #5a5f66;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.oc-node-title { font-size: 12px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-node-body { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; }
+.oc-node-type { font-size: 10px; line-height: 16px; padding: 0 5px; margin: 0; }
+.oc-node-res { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-node-foot { font-size: 10px; padding: 0 8px 6px; }
+.oc-output {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 12px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e5e5e2;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oc-inspector .ant-card-body { display: flex; flex-direction: column; }
+.oc-inspector-body { display: flex; flex-direction: column; gap: 10px; }
+.oc-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.oc-flow-meta-form { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e8e8e5; }
+.oc-hit { font-size: 11px; margin-top: 8px; line-height: 16px; }

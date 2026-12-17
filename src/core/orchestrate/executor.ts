@@ -1,0 +1,145 @@
+// 编排执行器：按单链顺序跑节点。
+//
+// 两种节点都只是**资源引用**：
+//   script  → assets/scripts 里的脚本（core/script 的 runScript）
+//   browser → assets/browser/workflows 里的工作流（core/browser 的 executeWorkflow）
+// 这样画布不复制实现，脚本改了 / 工作流改了，编排下次运行自动生效。
+//
+// runner 可注入：纯逻辑单测用假 runner，真实运行用下面的 defaultRunners。
+import { runScript, type ScriptRunResult } from '../script/service.js';
+import { loadWorkflow } from '../browser/workflows.js';
+import { executeWorkflow, type ExecutionResult } from '../browser/executor.js';
+import { chainOrder, type Orchestration, type OrchestrationNode } from './schema.js';
+
+export interface NodeRun {
+  id: string;
+  type: string;
+  title: string;
+  /** 资源名：脚本名 / 浏览器工作流名 */
+  resource: string;
+  status: 'ok' | 'failed';
+  detail?: string;
+  /** 脚本的 stdout（截断），浏览器节点给出步骤级摘要 */
+  output?: string;
+  durationMs: number;
+}
+
+export interface OrchestrationResult {
+  ok: boolean;
+  flow: string;
+  nodes: NodeRun[];
+  error?: string;
+}
+
+export type ScriptRunner = (
+  name: string,
+  opts: { args?: string[]; shared?: string },
+) => Promise<ScriptRunResult>;
+
+export type BrowserRunner = (
+  workflow: string,
+  opts: { set: Record<string, string>; headless?: boolean },
+) => Promise<ExecutionResult>;
+
+export interface RunOptions {
+  scriptRunner?: ScriptRunner;
+  browserRunner?: BrowserRunner;
+}
+
+const OUTPUT_LIMIT = 4000;
+
+function clip(text: string): string {
+  return text.length > OUTPUT_LIMIT ? text.slice(0, OUTPUT_LIMIT) + '\n…（已截断）' : text;
+}
+
+function resourceOf(node: OrchestrationNode): string {
+  return node.type === 'script' ? node.config.script : node.config.workflow;
+}
+
+function titleOf(node: OrchestrationNode): string {
+  if (node.title) return node.title;
+  return node.type === 'script' ? node.config.script : node.config.workflow;
+}
+
+// 默认 runner：真跑。浏览器节点复用 browser 模块的 YAML/JSON 工作流执行器，
+// 因此「编排里的浏览器节点」和 `nx-nx browser run` 是同一套语义（含有头/无头优先级）。
+const defaultScriptRunner: ScriptRunner = (name, opts) => runScript(name, opts);
+
+const defaultBrowserRunner: BrowserRunner = async (name, opts) => {
+  const { workflow } = loadWorkflow({ name });
+  return executeWorkflow(workflow, { set: opts.set, headless: opts.headless });
+};
+
+export async function executeOrchestration(
+  flow: Orchestration,
+  opts: RunOptions = {},
+): Promise<OrchestrationResult> {
+  const order = chainOrder(flow);
+  const scriptRunner = opts.scriptRunner ?? defaultScriptRunner;
+  const browserRunner = opts.browserRunner ?? defaultBrowserRunner;
+  const runs: NodeRun[] = [];
+
+  for (const node of order) {
+    const started = Date.now();
+    const base = { id: node.id, type: node.type, title: titleOf(node), resource: resourceOf(node) };
+    try {
+      if (node.type === 'script') {
+        const r = await scriptRunner(node.config.script, {
+          args: node.config.args,
+          shared: node.config.panel,
+        });
+        const output = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n');
+        if (r.code !== 0) {
+          runs.push({
+            ...base,
+            status: 'failed',
+            detail: `脚本退出码 ${r.code}`,
+            output: output ? clip(output) : undefined,
+            durationMs: Date.now() - started,
+          });
+          return { ok: false, flow: flow.name, nodes: runs, error: `节点 ${node.id} 失败：脚本退出码 ${r.code}` };
+        }
+        runs.push({
+          ...base,
+          status: 'ok',
+          output: output ? clip(output) : undefined,
+          durationMs: Date.now() - started,
+        });
+        continue;
+      }
+
+      const r = await browserRunner(node.config.workflow, {
+        set: node.config.vars,
+        headless: node.config.headless,
+      });
+      const lines = r.nodes.flatMap((n) => {
+        const head = `[${n.id}] ${n.status}`;
+        const steps = (n.browser?.steps ?? []).map(
+          (s) => `  ${s.ok ? '✔' : '✘'} ${s.label ?? s.action}${s.detail ? ` — ${s.detail}` : ''}`,
+        );
+        return [head, ...steps];
+      });
+      runs.push({
+        ...base,
+        status: r.ok ? 'ok' : 'failed',
+        detail: r.error,
+        output: lines.length ? clip(lines.join('\n')) : undefined,
+        durationMs: Date.now() - started,
+      });
+      if (!r.ok) {
+        return { ok: false, flow: flow.name, nodes: runs, error: `节点 ${node.id} 失败：${r.error ?? '未知错误'}` };
+      }
+    } catch (err) {
+      const message = (err as Error)?.message ?? String(err);
+      runs.push({
+        ...base,
+        status: 'failed',
+        detail: message,
+        durationMs: Date.now() - started,
+      });
+      return { ok: false, flow: flow.name, nodes: runs, error: `节点 ${node.id} 失败：${message}` };
+    }
+  }
+
+  return { ok: true, flow: flow.name, nodes: runs };
+}

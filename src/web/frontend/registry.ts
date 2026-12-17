@@ -10,7 +10,7 @@
 // 图标；同一套线条风格也让「收起成图标轨道」时仍然可读。
 import { lazy } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
-import { FolderPlus, LayoutTemplate, SquareCode, Workflow } from 'lucide-react';
+import { Blocks, FolderPlus, LayoutTemplate, SquareCode, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface ViewDef {
@@ -52,5 +52,12 @@ export const VIEWS: readonly ViewDef[] = [
     hint: '浏览器自动化：YAML 步骤流程看板、变量展开与运行',
     icon: Workflow,
     component: lazy(() => import('./page/browser/view')),
+  },
+  {
+    id: 'orchestrate',
+    title: '编排',
+    hint: '把脚本与浏览器工作流作为节点资源，在画布上连成单链一次跑完',
+    icon: Blocks,
+    component: lazy(() => import('./page/orchestrate/view')),
   },
 ];

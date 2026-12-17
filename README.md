@@ -61,6 +61,7 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx js sandbox <名\|--code 片段> [--panel 面板] [--args a,b]` | 在沙箱（QuickJS 虚拟机）里跑短脚本：无 fs / 无网络，产出变量堆 |
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
 | `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排，可切有头/无头） |
+| `nx-nx orchestrate [op] [--name <名>] [--text <JSON>\|--file <路径>]` | 工作流编排：list / resources / show / validate / save / remove / run（脚本 + 浏览器节点连成单链） |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
@@ -517,3 +518,21 @@ steps:
 Playwright 核心本身没有 YAML 流程格式，其 YAML 只是 playwright-cli 的无障碍快照）、
 agent-browser 的 flow 步骤序列化、stagehand 的 observe→act 结构、ruflo 的 `{{var}}`
 插值与顺序执行循环。
+## 工作流编排（`orchestrate`）
+
+把 **脚本** 与 **浏览器自动化工作流** 当成画布上的两类节点资源，按连线串成一条命令：
+
+```bash
+nx-nx orchestrate resources                     # 可用节点资源：脚本 / 浏览器工作流
+nx-nx orchestrate validate --name <名>          # 只校验链路（单链、无环、无孤立节点）
+nx-nx orchestrate run --name <名>               # 依次运行节点；失败即中止
+```
+
+面板「编排」页参考 coze 的编辑器形态：左「编排列表 + 资源面板」，中「画布」（节点可拖、
+SVG 连线），右「节点配置」（脚本参数 / 浏览器变量覆盖 / 有头无头）。新建 → 点资源 `+`
+加节点 → 保存 → 运行；节点状态与耗时贴在画布上。
+
+一个编排就是一个 JSON 文件：`$NX_NX_HOME/orchestrations/<name>.json`（默认 `~/.nx-nx/`）。
+节点只**引用**资源（脚本名 / 工作流名），不复制实现——资源改了，下次运行自动生效。
+执行器只支持**单链**：分支/并行请写进脚本。详细契约见 `assets/nx-nx/references/A06-orchestrate.md`。
+

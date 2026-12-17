@@ -8,13 +8,13 @@ description: 当用户要「用 nx-nx 生成一个 CLI + Web 面板项目」「�
 > 随包分发的**使用者 skill**：只讲怎么用；怎么造模板看 `nx-dev`。
 > 本文件只做 ref-map——场景 SOP 全在 `references/`，主文档不堆细节。
 
-一句话：从内置模板一键物化「CLI + Web 面板」项目；另提供一次性脚本、短脚本沙箱、浏览器自动化编排三类运行能力。
+一句话：从内置模板一键物化「CLI + Web 面板」项目；另提供一次性脚本、短脚本沙箱、浏览器自动化、工作流编排四类运行能力。
 
 ## 序列总览（先读这里）
 
 | 代号 | 类别 | 成员 |
 | --- | --- | --- |
-| **A** | 使用 SOP（已有能力怎么跑） | A01 脚本（长 / 短 / 共享面板） · A04 git 工作流（交互式 / 分支迁移 / 冲突处理） · A05 浏览器自动化编排（`browser` 节点串联） |
+| **A** | 使用 SOP（已有能力怎么跑） | A01 脚本（长 / 短 / 共享面板） · A04 git 工作流（交互式 / 分支迁移 / 冲突处理） · A05 浏览器自动化编排（`browser` 节点串联） · A06 工作流编排（脚本 + 浏览器节点连成单链） |
 | **B** | 生成 SOP（项目怎么造） | B01 模板（选型 / 预览 / 生成） · B02 初始化（装依赖 / 测试 / 起面板） |
 
 ## 场景路由（ref-map）
@@ -25,6 +25,7 @@ description: 当用户要「用 nx-nx 生成一个 CLI + Web 面板项目」「�
 | 跑短脚本 / 沙箱 / 变量堆 | `js sandbox`、`.short`、`js runs` | 纯计算、验算、看变量堆 | A01 | `references/A01-script.md` |
 | git 分支迁移 / 抽提交 / 解冲突 | `git i`、`git extract-commits`、`git abort`、`git resolve-conflicts` | 动分支结构或处理冲突前 | A04 | `references/A04-git.md` |
 | 浏览器自动化 / 把网页操作变成一个编排节点 | `browser run`、`browser dry`、YAML workflow、`{{var}}`、面板「浏览器」看板 | 打开站点、登录、上传、点按钮这类整段操作 | A05 | `references/A05-browser.md` |
+| 把脚本和浏览器工作流串成一条命令 | `orchestrate run`、`orchestrate save`、面板「编排」画布 | 多步骤串联、定时/批处理前一键跑完 | A06 | `references/A06-orchestrate.md` |
 | 选模板 / 看选项 / 预览 / 生成 | `template list`、`describe`、`preview`、`create` | 生成项目第一步 | B01 | `references/B01-template.md` |
 | 生成后装依赖 / 跑测试 / 起面板 | `pnpm install`、`pnpm test`、`pnpm dev`、`pnpm start` | 项目刚生成或初始化失败 | B02 | `references/B02-init.md` |
 
@@ -45,6 +46,10 @@ nx-nx js sandbox --code 'set("sum", [1,2,3].reduce((a,b)=>a+b,0))'
 nx-nx browser list
 nx-nx browser run --name rivexport-convert   # 打开站点 →（未登录则登录）→ 上传 → 点转换
 nx-nx browser run --name rivexport-convert --headed   # 有头模式：弹出窗口；--headless 反之
+
+# 工作流编排（细节见 A06）：脚本 + 浏览器工作流 = 节点资源，连成单链
+nx-nx orchestrate resources
+nx-nx orchestrate run --name <编排名>
 ```
 
 所有命令都可加 `--json` 拿机器可读输出；`--store` 覆盖本次存储路径。
