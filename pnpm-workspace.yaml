@@ -8,3 +8,13 @@ packages:
 # pnpm 的构建脚本许可（esbuild 需要跑 postinstall）
 allowBuilds:
   esbuild: true
+
+# 供应链策略：与 CI 使用的 pnpm 12 对齐——新发布不足 24h 的版本不允许进 lockfile。
+# 数值单位是分钟；显式写出来，避免用别的 pnpm 版本重新生成 lockfile 时引入
+# 「刚发布几小时」的版本，让 CI 的冻结校验（ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION）失败。
+minimumReleaseAge: 1440
+
+# electron-to-chromium 由 browserslist 间接引入、发版极频繁（一天两版），
+# 固定在 1.5.508：它是当前满足上面 24h 策略的最新版本。
+overrides:
+  electron-to-chromium: 1.5.508
