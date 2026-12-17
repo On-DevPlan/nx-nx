@@ -1185,3 +1185,4 @@
 
 - 浏览器自动化新增三处模式开关（单次 `--headed/--headless`、启动 `serve --headed/--headless`、环境变量 `NX_NX_BROWSER_HEADLESS`），面板可切并持久化。
 - 新增 `orchestrate` 模块：脚本 / 浏览器工作流作为节点资源，在画布上连成单链一次跑完；对应面板「编排」页与 A06 文档。
+- 新增 `rivexport` 命令：一条命令 build 当前 rive 项目为 `.rev`，再经浏览器自动化上传 rivexport.ltd 触发转换；配置走 cli / 环境变量 / `~/.nx-nx/rivexport.json`，不内置任何账号（A07）。
