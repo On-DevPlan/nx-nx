@@ -78,7 +78,7 @@ test('沙箱：共享面板函数经 call() 可用，async 函数被明确拒绝
   assert.equal(sync.ok, true, sync.error ?? '');
   assert.equal(sync.heap[0].json, 2);
 
-  const asyncCase = await runSandbox({ code: `call("checkUp")`, panel: 'demo.shared' });
+  const asyncCase = await runSandbox({ code: `call("fetchRemote")`, panel: 'demo.shared' });
   assert.equal(asyncCase.ok, false);
   assert.ok(asyncCase.error?.includes('async'), asyncCase.error ?? '');
 });

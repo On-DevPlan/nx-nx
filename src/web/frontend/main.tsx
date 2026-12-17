@@ -1,6 +1,6 @@
 // 面板入口：Provider 组装（query → store → toast → theme → App）。
 //
-// QueryClient 放在最外层：服务组状态、运行台账这些「服务端事实」都归它管，
+// QueryClient 放在最外层：脚本列表、运行台账这些「服务端事实」都归它管，
 // 视图只声明「我要什么、多久刷一次」，缓存与重取由它决定。
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

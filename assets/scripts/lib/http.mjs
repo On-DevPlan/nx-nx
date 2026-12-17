@@ -7,7 +7,6 @@
 //
 // 「一请求一日志」：每次请求全量 req + resp 自动写入
 //   $NX_HTTP_LOG_DIR（默认 ./http-logs/）/<时间戳>-<METHOD>-<slug>.log
-// sg 流水线执行时该目录自动指向 ~/.nx-nx/services/http-logs/<组>/。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { log, warn } from './out.mjs';

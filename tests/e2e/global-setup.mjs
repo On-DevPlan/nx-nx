@@ -1,8 +1,7 @@
 // E2E 的数据前置：每次跑测试都重建一个隔离的 home。
 //
-// 这里不是「清缓存」：NX_NX_HOME 决定了服务组配置、运行态、日志落在哪。
-// 不复用上一次的 home——上一次创建的 ping-demo 会让「从模板创建」点出冲突，
-// 测试就变成依赖执行顺序的薛定谔用例。
+// 这里不是「清缓存」：NX_NX_HOME 决定了脚本、日志落在哪。
+// 不复用上一次的 home，避免测试依赖上一次残留的状态。
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 

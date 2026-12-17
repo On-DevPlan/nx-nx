@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 
 const { applySpec } = await import('../../src/runtime/spec.js');
-const { default: serviceGroup } = await import('../../src/modules/service-group/index.js');
+const { default: gitModule } = await import('../../src/modules/git/index.js');
 
 const actionOf = (id) => {
-  const a = serviceGroup.actions.find((x) => x.id === id);
+  const a = gitModule.actions.find((x) => x.id === id);
   assert.ok(a, `找不到 action ${id}`);
   return a;
 };
@@ -61,26 +61,21 @@ test('没有 schema 的 action：保持原行为（未声明字段原样透传�
   assert.equal(out.extra, 'keep');
 });
 
-test('真实模块：sg stop 的 mode 枚举与 id 正则都在 handler 前被拦住', () => {
-  const stop = actionOf('serviceGroup.stop');
+test('真实模块：git resolve-conflicts 的 strategy 枚举在 handler 前被拦住', () => {
+  const resolve = actionOf('git.resolveConflicts');
   assert.throws(
-    () => applySpec(stop, { id: 'Bad_Id', mode: 'kill' }),
+    () => applySpec(resolve, { strategy: 'both' }),
     (err) => {
       const msg = String(err?.message || err);
       assert.match(msg, /用法: /);
-      assert.match(msg, /id: /, 'id 正则应报错');
-      assert.match(msg, /mode: /, 'mode 枚举应报错');
+      assert.match(msg, /strategy: /, 'strategy 枚举应报错');
       return true;
     },
   );
 });
 
-test('真实模块：sg space-call 的 --args 必须是 JSON 数组', () => {
-  const call = actionOf('serviceGroup.spaceCall');
-  assert.throws(
-    () => applySpec(call, { id: 'ping-demo', method: 'checkUp', args: '{"a":1}' }),
-    /args: --args 必须是 JSON 数组/,
-  );
-  const out = applySpec(call, { id: 'ping-demo', method: 'checkUp', args: '["x"]' });
-  assert.equal(out.args, '["x"]', '合法 JSON 数组应原样通过，交给 handler 再 parse');
+test('真实模块：git resolve-conflicts 的 files 数组 flag 被拆成数组交给 schema', () => {
+  const resolve = actionOf('git.resolveConflicts');
+  const out = applySpec(resolve, { strategy: 'ours', files: 'a.txt, b.txt' });
+  assert.deepEqual(out.files, ['a.txt', 'b.txt']);
 });

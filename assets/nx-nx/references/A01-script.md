@@ -16,19 +16,17 @@ description: nx-nx 脚本场景 SOP——判脚本类型、列/读/建/改、@pa
 | --- | --- | --- | --- | --- |
 | 长脚本 | `*.mjs`（非 `.short` / `.shared`） | Node 子进程 | 是 | 文件批处理、调外部命令、HTTP 请求 |
 | 短脚本 | `*.short.mjs` | QuickJS 沙箱 | 否，走 `js sandbox` | 纯计算、数据整形、验算 |
-| 共享面板 | `*.shared.mjs` | 被装载 | 否 | 常量 / 函数 / API 封装，服务组自动装载 |
+| 共享面板 | `*.shared.mjs` | 被装载 | 否 | 常量 / 函数 / API 封装 |
 
 `script list` 会列出全部**全局脚本模块**：短脚本带 `.short` 后缀、共享面板带 `.shared`；Web「脚本」页再按长 / 短 / 面板分区摆开。判错类型的典型报错是「走不了 Node 通道」或「.shared 不能作入口」。
-
-**服务组脚本是另一套命名空间**：server / stop / client / shared 住在 `~/.nx-nx/services/groups/<组 id>/scripts/`，用 `sg script` 管理，不出现在 `script list` / 脚本页。两者完全分离——改全局脚本不会影响任何服务组，两个组的同名脚本也互不干扰。详见 [[A02-service]]。
 
 ## 2. 找脚本、看能力
 
 ```bash
 nx-nx script list                    # 有哪些内置脚本（长 / 短 / 面板分区）
-nx-nx script aliases                 # 脚本里可直接裸名调用的内置函数（六组）
-nx-nx script params demo-server      # 某个脚本声明了哪些 @param
-nx-nx script read demo-server        # 读源码
+nx-nx script aliases                 # 脚本里可直接裸名调用的内置函数（五组）
+nx-nx script params sync-nx-skills   # 某个脚本声明了哪些 @param
+nx-nx script read sync-nx-skills     # 读源码
 ```
 
 ## 3. 新建 / 保存 / 删除
@@ -76,8 +74,8 @@ nx-nx script save my-task --content $src
 ## 5. Node 通道运行
 
 ```bash
-nx-nx script run demo-server -- --port 18999
-nx-nx script run demo-client --panel demo.shared
+nx-nx script run sync-nx-skills --root D:\code\a_js\proj
+nx-nx script run my-task --panel demo.shared
 ```
 
 - `--` 之后的参数原样进 `process.argv`；脚本里用 `parseArgs(process.argv.slice(2))` 取。
@@ -108,12 +106,11 @@ nx-nx js runs --limit 10
 | --- | --- |
 | 变量堆 | 每项 `{ key, type, describe, json }`；Map / 函数 / Buffer 只报类型与说明 |
 | 沙箱运行台账 | `~/.nx-nx/logs/script-runs.jsonl`，`js runs` 读最近 N 条 |
-| HTTP 请求日志（单独 `script run`） | 当前目录 `./http-logs/`，可用 `NX_HTTP_LOG_DIR` 覆盖 |
-| HTTP 请求日志（服务组流水线） | `~/.nx-nx/services/http-logs/<组 id>/`，一请求一文件 |
+| HTTP 请求日志 | 当前目录 `./http-logs/`，可用 `NX_HTTP_LOG_DIR` 覆盖 |
 
-数据隔离（测试 / agent 演练）：同时设 `NX_NX_HOME`（服务与台账数据）与 `NX_NX_SCRIPTS`（脚本目录）即可整体搬走，不碰真实 `~/.nx-nx`。
+数据隔离（测试 / agent 演练）：同时设 `NX_NX_HOME`（运行数据与台账）与 `NX_NX_SCRIPTS`（脚本目录）即可整体搬走，不碰真实 `~/.nx-nx`。
 
-## 8. 内置函数速查（六组）
+## 8. 内置函数速查（五组）
 
 | 组 | 关键函数 |
 | --- | --- |
@@ -121,22 +118,20 @@ nx-nx js runs --limit 10
 | 进程 | `run(cmd, args)` `sh(cmdLine)` `which(bin)` |
 | 系统 | `homeDir` `tmpDir` `cwd` `absPath` `env` `setEnv` `sleep` `now` `parseArgs` |
 | 网络 | `send` `get` `post` `put` `del` `getJson` `postJson` `bearer` `basic` `expectStatus` |
-| 服务组 | `serviceAlive` `serviceCheck` `serviceStart` `serviceStop` `serviceStatus` |
 | 输出 | `log` `ok` `warn` `fail` `heading` `table` |
 
-完整签名以 `nx-nx script aliases` 为准；服务组场景见 [[A02-service]]。
+完整签名以 `nx-nx script aliases` 为准。
 
 ## 9. 陷阱
 
 | 偏差 | 正确做法 |
 | --- | --- |
 | 把 `.short.mjs` 丢给 `script run` | 短脚本只能 `js sandbox`；它没有 fs / 网络 |
-| 把 `.shared.mjs` 当入口跑 | 它只被 `import` 或服务组自动装载 |
+| 把 `.shared.mjs` 当入口跑 | 它只被 `import` 或作为共享面板装载 |
 | 在沙箱里调 async 面板函数 | 沙箱只收同步函数；异步逻辑放 Node 通道 |
 | 以为面板里也能用 `send` | 网络别名不进沙箱；沙箱要请求就出不去，改长脚本 |
 | `@param` 写在空行之后 | 参数区遇到空行即结束，声明会被忽略 |
 | 参数里有空格直接拼命令行 | 用 `--k=v` 等号连写，或由面板生成 token |
-| 在 `script list` 里找服务组脚本 | 服务脚本在组命名空间，用 `sg script` / `sg show`；见 [[A02-service]] |
 
 ## 10. 验收清单
 

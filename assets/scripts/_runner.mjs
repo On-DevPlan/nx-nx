@@ -8,8 +8,8 @@
 //   node _runner.mjs <script.mjs> [args...]
 //   脚本里读 process.argv.slice(2) 拿到的就是「脚本自己的参数」，不含 runner 的噪声。
 //
-// 共享函数面板（服务组）：
-//   环境变量 NX_SHARED_PANEL 指向 <group>.shared.mjs 时，先装载面板（「常量 = 函数 = {}」
+// 共享函数面板：
+//   环境变量 NX_SHARED_PANEL 指向 <name>.shared.mjs 时，先装载面板（「常量 = 函数 = {}」
 //   整体优先执行），把它建成一个「管理空间」（namespace），再输出堆快照——
 //   只输出可 JSON 表示的数据确认；函数报签名，循环引用 / 原生句柄类对象只报类型，
 //   不打印内部表示（无地址、无句柄细节）。
@@ -62,7 +62,7 @@ const aliasNames = new Set(ALIASES.map((a) => a.name));
 const beforeKeys = new Set(Object.keys(globalThis));
 installAliases(globalThis);
 
-// 共享函数面板：整体优先执行（服务组绑定，env 注入面板路径）。
+// 共享函数面板：整体优先执行（env 注入面板路径）。
 const sharedPanel = process.env.NX_SHARED_PANEL;
 let space = null;
 if (sharedPanel) {

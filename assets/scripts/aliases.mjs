@@ -14,7 +14,6 @@ import * as shellLib from './lib/shell.mjs';
 import * as sysLib from './lib/sys.mjs';
 import * as outLib from './lib/out.mjs';
 import * as httpLib from './lib/http.mjs';
-import * as svcLib from './lib/service.mjs';
 
 // 别名清单 = 文档 = 契约。名字必须与实现一一对应（installAliases 会当场校验）。
 export const ALIASES = [
@@ -55,11 +54,6 @@ export const ALIASES = [
   { name: 'bearer', group: '网络', desc: 'bearer(token) → { authorization: "Bearer …" } 头对象' },
   { name: 'basic', group: '网络', desc: 'basic(user, pass) → Basic 认证头对象' },
   { name: 'expectStatus', group: '网络', desc: 'expectStatus(res, code, label) → bool，不符合打 warn' },
-  { name: 'serviceAlive', group: '服务组', desc: 'serviceAlive(id) → bool：主脚本活性 check（执行 server 前先 check）' },
-  { name: 'serviceCheck', group: '服务组', desc: 'serviceCheck(id) → { alive, detail }（含探测详情）' },
-  { name: 'serviceStart', group: '服务组', desc: 'serviceStart(id)：启动主脚本（幂等，已在运行则跳过）' },
-  { name: 'serviceStop', group: '服务组', desc: 'serviceStop(id)：停止（关停脚本 → 杀端口 → 杀 pid）' },
-  { name: 'serviceStatus', group: '服务组', desc: 'serviceStatus(id) → 运行态（pid/活性/自愈计数）' },
   { name: 'log', group: '输出', desc: '打印一行' },
   { name: 'ok', group: '输出', desc: '打印一行成功信息' },
   { name: 'warn', group: '输出', desc: '打印一行警告（stderr）' },
@@ -84,11 +78,6 @@ const IMPL = {
   bearer: httpLib.bearer,
   basic: httpLib.basic,
   expectStatus: httpLib.expectStatus,
-  serviceAlive: svcLib.serviceAlive,
-  serviceCheck: svcLib.serviceCheck,
-  serviceStart: svcLib.serviceStart,
-  serviceStop: svcLib.serviceStop,
-  serviceStatus: svcLib.serviceStatus,
 };
 
 // 把别名挂到目标对象（默认 globalThis）。脚本在 ESM 里用裸名调用时，

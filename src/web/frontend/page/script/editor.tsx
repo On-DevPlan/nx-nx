@@ -111,7 +111,7 @@ export function ScriptEditor({
             <Tooltip
               title={
                 isShared
-                  ? '共享面板只声明、不作入口；由服务组或沙箱装载'
+                  ? '共享面板只声明、不作入口；由脚本或沙箱装载'
                   : '在 Node 子进程里跑：可用 fs / 网络 / 面板里的 async 函数（Ctrl/Cmd+Enter）'
               }
             >

@@ -251,16 +251,6 @@ async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<vo
   const actualPort = typeof bound === 'object' && bound ? bound.port : desiredPort;
   const addr = `http://${host}:${actualPort}`;
 
-  // 服务组：暴露 serve 端口给脚本（共享面板的 check 函数要调 API），
-  // 并把「运行中」的组的活性 watcher 重新挂上（serve 重启后恢复监控）。
-  process.env.NX_NX_SERVE_PORT = String(actualPort);
-  const { resumeWatchers } = await import('../core/service/runtime.js');
-  resumeWatchers();
-
-  // 记下落点：CLI 据此把空间命令转给 serve，作用在同一个常驻空间上
-  const { writeServeInfo } = await import('../core/service/space-remote.js');
-  writeServeInfo({ port: actualPort, pid: process.pid, startedAt: Date.now() });
-
   console.log(APP_NAME + ' · ' + APP_TITLE + ' v' + VERSION);
   console.log(`面板:   ${addr}`);
   console.log(`存储:   ${storePathFromEnv()}`);
@@ -271,9 +261,6 @@ async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<vo
 
   const shutdown = () => {
     console.log('\n正在停止...');
-    // 收掉常驻的空间会话子进程，别留孤儿；落点信息也别指向死进程
-    void import('../core/service/space-session.js').then((m) => m.closeAllSpaceSessions());
-    void import('../core/service/space-remote.js').then((m) => m.clearServeInfo());
     server.close(() => process.exit(0));
   };
   process.on('SIGINT', shutdown);
@@ -413,10 +400,6 @@ export async function runCli(argv: string[]): Promise<void> {
     // 只提示、不改默认行为：脚本/agent 拿到的仍是原来那条错误，退出码不变。
     const hint = await wizardHintFor(err, cmd, tail, { json, viaWizard });
     if (hint) console.error(hint);
-  } finally {
-    // CLI 是一次性进程：常驻空间会话用完就收（serve 才会一直留着）。
-    const { closeAllSpaceSessions } = await import('../core/service/space-session.js');
-    closeAllSpaceSessions();
   }
 }
 

@@ -38,12 +38,12 @@ const CMDS = [
     flags: { dir: { type: 'string', hint: '输出目录' }, 'dry-run': { type: 'boolean' } },
   },
   {
-    id: 'sg.set',
-    module: 'service-group',
-    cli: ['sg', 'set'],
+    id: 'demo.set',
+    module: 'demo',
+    cli: ['demo', 'set'],
     args: ['id'],
-    summary: '创建或整组更新服务组配置',
-    flags: { config: { type: 'string', required: true, hint: '服务组配置 JSON' } },
+    summary: '创建或整组更新配置',
+    flags: { config: { type: 'string', required: true, hint: '配置 JSON' } },
   },
   {
     id: 'events',
@@ -53,13 +53,13 @@ const CMDS = [
   },
 ];
 
-const ENTRIES = CMDS.map((c) => commandEntry(c, { template: '模板', 'service-group': '服务组' }));
+const ENTRIES = CMDS.map((c) => commandEntry(c, { template: '模板', demo: '演示' }));
 
 test('brief 只留必填 flag，可选开关收成 [选项]', () => {
   const byId = Object.fromEntries(ENTRIES.map((e) => [e.id, e.brief]));
   assert.equal(byId['template.create'], 'nx-nx template create <id> [选项]');
   // 必填 flag 必须出现在签名里：`[选项]` 会让人以为 --config 可省
-  assert.equal(byId['sg.set'], 'nx-nx sg set <id> --config <config>');
+  assert.equal(byId['demo.set'], 'nx-nx demo set <id> --config <config>');
 });
 
 test('第一层只给模块与入口，不展开命令表', () => {
@@ -71,7 +71,7 @@ test('第一层只给模块与入口，不展开命令表', () => {
   // 只有「用法」与「上手」两处会出现命令，其余命令一律留到下一层
   const cmdLines = text.split('\n').filter((l) => l.trimStart().startsWith('nx-nx '));
   assert.ok(cmdLines.length <= 6, `概览展开了 ${cmdLines.length} 条命令`);
-  assert.doesNotMatch(text, /nx-nx sg set/);
+  assert.doesNotMatch(text, /nx-nx demo set/);
 });
 
 test('第一层的「条数」列按显示宽度对齐（CJK 算两格）', () => {
@@ -141,7 +141,7 @@ test('CLI: 无参数与 help 都落到概览', async () => {
   for (const args of [[], ['help']]) {
     const out = await run(args);
     assert.match(out, /模块:/, `args=${JSON.stringify(args)} 没走概览`);
-    assert.doesNotMatch(out, /nx-nx sg set/);
+    assert.doesNotMatch(out, /nx-nx demo set/);
   }
 });
 

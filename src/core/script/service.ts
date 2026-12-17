@@ -182,7 +182,7 @@ function execNode(argv: string[], cwd?: string, extraEnv?: NodeJS.ProcessEnv): P
 // 脚本在自己的子进程里跑：全局副作用与崩溃都被关在那个进程里。
 // opts.shared：共享函数面板名（如 demo.shared）——runner 会先装载它，再执行目标脚本。
 // opts.sharedImports：面板之间互相依赖时，先装载这些面板（它们的空间即可被 useSpace 取到）。
-// opts.env：附加环境变量（如 NX_HTTP_LOG_DIR / NX_NX_SERVE_PORT）。
+// opts.env：附加环境变量（如 NX_HTTP_LOG_DIR）。
 export async function runScript(
   name: string,
   opts: { args?: string[]; cwd?: string; shared?: string; sharedImports?: string[]; env?: NodeJS.ProcessEnv } = {},

@@ -39,15 +39,13 @@ interface UiState {
   sideWidth: number;
   /** 侧栏是否展开（false = 图标轨道，只留 SVG 与 tooltip） */
   sideOpen: boolean;
-  /** 服务页与设置页共用的选中服务组；刷新 / 切页都不丢 */
-  serviceId: string;
 }
 
 const MIN_SIDE = 168;
 const MAX_SIDE = 360;
 const DEFAULT_SIDE = 232;
 
-const DEFAULT_UI: UiState = { view: 'create', sideWidth: DEFAULT_SIDE, sideOpen: true, serviceId: '' };
+const DEFAULT_UI: UiState = { view: 'create', sideWidth: DEFAULT_SIDE, sideOpen: true };
 
 interface ShellStore {
   boot: BootData | null;

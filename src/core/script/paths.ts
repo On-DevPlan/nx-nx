@@ -19,11 +19,11 @@ export interface ScriptInfo {
   usage: string;
   notes: string;
   path: string;
-  /** 共享函数面板（.shared.mjs）：可编辑、不可直接运行（服务组自动装载） */
+  /** 共享函数面板（.shared.mjs）：可编辑、不可直接运行 */
   shared: boolean;
   /**
    * 脚本的三类角色（同一套后缀约定，列表与运行入口都据此分流）：
-   *   long    普通 .mjs：Node 子进程里跑（能碰 fs / 网络 / 常驻）——服务组的主/停脚本
+   *   long    普通 .mjs：Node 子进程里跑（能碰 fs / 网络 / 常驻）
    *   short   .short.mjs：沙箱片段（QuickJS，无 fs / 无网络）——一次性计算与验算
    *   shared  .shared.mjs：共享面板，只声明不作入口
    */
@@ -65,7 +65,7 @@ export function sandboxPath(): string {
 
 // 短脚本执行台账（一行一次运行，JSONL）：
 // 「跑过什么、什么时候、多久、产出哪些键、报了什么错」——出问题先翻这里。
-// 与服务组日志同一层（~/.nx-nx/），但目录分开：这两类记录的生命周期不一样。
+// 落在 ~/.nx-nx/logs/ 下。
 export function scriptRunsLogPath(): string {
   const appDir = process.env.NX_NX_HOME
     ? join(process.env.NX_NX_HOME, '.nx-nx')
@@ -120,7 +120,7 @@ export function listScripts(): ScriptInfo[] {
       name,
       description:
         e?.description ??
-        (shared ? '共享函数面板（服务组自动装载，不可直接运行）' : kind === 'short' ? '短脚本片段（沙箱执行）' : ''),
+        (shared ? '共享函数面板（不可直接运行）' : kind === 'short' ? '短脚本片段（沙箱执行）' : ''),
       usage: e?.usage ?? '',
       notes: e?.notes ?? '',
       path: join(dir, name + '.mjs'),
