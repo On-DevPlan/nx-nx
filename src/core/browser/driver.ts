@@ -3,8 +3,9 @@
 // 为什么单独一层：Playwright 只是**可选的运行依赖**（仓库里它是 devDependency，
 // 生产环境未必装）。这里在 driver 内懒加载，core 的其余部分（schema / executor）
 // 零依赖可单测；缺依赖时给出可操作的错误，而不是让整个 nx-nx 装载失败。
-import { mkdirSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { external } from '../errors/index.js';
 import type { BrowserStep } from './schema.js';
 
@@ -93,7 +94,11 @@ export async function runBrowserSteps(
     : undefined;
   if (sessionDir) mkdirSync(sessionDir, { recursive: true });
 
-  const context = await pw.chromium.launchPersistentContext(sessionDir ?? '', {
+  // 未指定 session 时用系统临时目录，绝不把 Chrome profile 落进 cwd/仓库。
+  const tempSession = sessionDir ? undefined : mkdtempSync(join(tmpdir(), 'nx-nx-browser-'));
+  const profileDir = sessionDir ?? tempSession ?? '';
+
+  const context = await pw.chromium.launchPersistentContext(profileDir, {
     channel: opts.channel,
     headless: opts.headless,
     args: ['--no-sandbox'],
@@ -142,6 +147,7 @@ export async function runBrowserSteps(
     return { ok: true, steps: reports, sessionDir, vars };
   } finally {
     await context.close();
+    if (tempSession) rmSync(tempSession, { recursive: true, force: true });
   }
 }
 
