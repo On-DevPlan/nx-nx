@@ -1,9 +1,18 @@
 # RivExport 全自动分发：打开站点 → 未登录则登录 → 上传 .rev → 点「转换」→
-# 等转换完成（任务行出现「下载」按钮）→ 点它下载 .riv 到 rivFile。
+# 等转换完成（**本次上传的那一行**出现「下载」按钮）→ 点它下载 .riv 到 rivFile。
 #
 # 与 rivexport-convert 的区别：那个只到「点击转换」，用于观察/半自动；
 # 这个把等待结果与下载也做成了步骤，是编排案例 `rivexport` 的浏览器节点资源
 # （assets/orchestrate/cases/rivexport.json），由 rivexport-build 产出的 .rev 驱动。
+#
+# 队列里会留着历史任务行，旧行也有「下载」按钮；所以等待与点击都必须锁定
+# 「文件名 = 本次上传的 revName、且位于队列第一行（最新）」的那一行，
+# 否则会安静地下载到上一个任务行的产物。
+# 注意：Playwright 的文本伪类（:text-is / :has-text）放进 :has() 里不生效，
+# 这里用行内 .row__name 的 title 属性做纯 CSS 匹配。
+#
+# 账号不进仓库：email 由环境变量 RIVEXPORT_EMAIL 提供（仅未登录时需要；
+# 登录态由 session 持久化保留）。
 #
 # YAML 书写注意：
 #   - 标量以 {{ 开头会被 YAML 当成 flow mapping，模板变量必须加引号："{{site}}"
@@ -11,12 +20,14 @@
 #   - 含引号 / 冒号的选择器用单引号或双引号包住
 version: 1
 name: rivexport-dispatch
-description: '打开 RivExport → 登录 → 上传 .rev → 转换 → 等结果 → 下载无水印 .riv'
+description: '打开 RivExport → 登录 → 上传 .rev → 转换 → 等本次任务行 → 下载 .riv'
 vars:
   site: https://rivexport.ltd/
-  email: flowot6@gmail.com
+  email: "$ENV:RIVEXPORT_EMAIL"
   revFile: ''
+  revName: ''
   rivFile: ''
+  rivName: ''
   session: rivexport
 nodes:
   - id: rivexport
@@ -50,25 +61,35 @@ nodes:
           selector: 'input[type="file"][accept=".rev"]'
           waitFor: attached
           label: '等上传控件出现（登录完成）'
+        # 队列列表是上传控件之后异步拉取的：先让它渲染完再上传，
+        # 否则上传回包与列表首刷会撞在一起（偶发点了「转换」却没提交）。
+        - action: wait
+          waitForMs: 2000
+          label: '等导出队列渲染完成'
         - action: upload
           selector: 'input[type="file"][accept=".rev"]'
           files:
             - "{{revFile}}"
           label: '上传 .rev'
         - action: wait
-          selector: "button:has-text('转换')"
+          selector: ".queue__body > .row-wrap:first-child:has(.row__name[title='{{revName}}']) .row__actions button:text-is('转换')"
           waitFor: visible
-          label: '等转换按钮出现'
-        - action: click
-          selector: "button:has-text('转换')"
-          label: '点击「转换」'
+          timeout: 120000
+          label: '等本次上传的任务行出现（未执行）'
         - action: wait
-          selector: "button:text-is('下载')"
+          waitForMs: 500
+          label: '等任务行稳定'
+        - action: click
+          selector: ".queue__body > .row-wrap:first-child:has(.row__name[title='{{revName}}']) .row__actions button:text-is('转换')"
+          label: '点击本次任务行的「转换」'
+        - action: wait
+          selector: ".queue__body > .row-wrap:first-child:has(.row__name[title='{{revName}}']) .row__actions button:text-is('下载')"
           waitFor: visible
           timeout: 600000
-          label: '等转换完成（任务行出现「下载」按钮）'
+          label: '等转换完成（本次任务行出现「下载」按钮）'
         - action: download
-          selector: "button:text-is('下载')"
+          selector: ".queue__body > .row-wrap:first-child:has(.row__name[title='{{revName}}']) .row__actions button:text-is('下载')"
+          expect: "{{rivName}}"
           path: "{{rivFile}}"
           timeout: 120000
           label: '下载转换产物 .riv'

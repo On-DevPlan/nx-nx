@@ -1203,3 +1203,12 @@
 - 浏览器步骤新增 `download`（等真实 download 事件并 saveAs 到 path）；
   内置工作流 `rivexport-dispatch`（上传 → 转换 → 等任务行「下载」按钮 → 下载）。
 - 修复 browser 节点 `session` 未做 `{{var}}` 插值（把字面量 `{{session}}` 当会话目录名）。
+- **`nx-nx orchestrate run --name rivexport` 在队列有历史任务行时下错产物**：旧行也有
+  「下载」按钮，只按文本匹配会点到旧行并把别人的 `.riv` 存成本次产物。现在上传前先等
+  队列列表渲染完，「转换」与「下载」都锁定 `.queue__body > .row-wrap:first-child`
+  （最新一行）且该行 `.row__name[title]` 为本次 `revName`
+  （Playwright 文本伪类放进 `:has()` 不生效，改用 title 属性做纯 CSS 匹配）；
+  `download` 步骤新增 `expect`（期望文件名），站点给出的文件名不符即在落盘前失败并删目标文件。
+- 内置流程不再携带个人邮箱：浏览器 / 编排变量支持 `$ENV:NAME` 运行期取值，
+  `rivexport-convert` / `rivexport-dispatch` 的 `email` 改为 `$ENV:RIVEXPORT_EMAIL`，
+  未登录时由环境变量提供（登录态仍靠 session 目录保留）。

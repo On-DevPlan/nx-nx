@@ -10,7 +10,7 @@ import { basename, resolve } from 'node:path';
 import { runScript, type ScriptRunResult } from '../script/service.js';
 import { loadWorkflow } from '../browser/workflows.js';
 import { executeWorkflow, type ExecutionResult } from '../browser/executor.js';
-import { interpolate } from '../browser/schema.js';
+import { resolveEnvRefs, interpolate } from '../browser/schema.js';
 import { chainOrder, type Orchestration, type OrchestrationNode } from './schema.js';
 
 export interface NodeRun {
@@ -58,7 +58,10 @@ export function resolveFlowVars(flow: Orchestration, cwd: string = process.cwd()
   // 统一正斜杠：Windows 上也能安全拼进脚本参数 / 浏览器文件路径，且报告里更整齐。
   const abs = resolve(cwd).replace(/\\/g, '/');
   const vars: Record<string, string> = { cwd: abs, project: basename(abs) };
-  for (const [key, value] of Object.entries(flow.vars ?? {})) {
+  // 与 browser workflow 同一套约定：`$ENV:NAME` 取值来自环境变量，
+  // 这样内置案例里不落账号等个人信息。
+  const declared = resolveEnvRefs(flow.vars ?? {});
+  for (const [key, value] of Object.entries(declared)) {
     vars[key] = interpolate(String(value), vars);
   }
   return vars;

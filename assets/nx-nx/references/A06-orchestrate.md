@@ -48,13 +48,15 @@
 {
   "vars": {
     "outDir": "{{cwd}}/output",
-    "revFile": "{{outDir}}/{{project}}.rev"
+    "revFile": "{{outDir}}/{{project}}.rev",
+    "revName": "{{project}}.rev",
+    "email": "$ENV:RIVEXPORT_EMAIL"
   },
   "nodes": [
     { "id": "n1", "type": "script", "config": { "script": "rivexport-build",
       "args": ["--project={{cwd}}", "--out-dir={{outDir}}"] } },
     { "id": "n2", "type": "browser", "config": { "workflow": "rivexport-dispatch",
-      "vars": { "revFile": "{{revFile}}" } } }
+      "vars": { "revFile": "{{revFile}}", "revName": "{{revName}}" } } }
   ]
 }
 ```
@@ -62,6 +64,8 @@
 - 内置变量：`cwd`（本次运行的当前目录，正斜杠）、`project`（cwd 的目录名）。
 - `vars` 按声明顺序展开：后面的项可以引用前面的项（`revFile` 引用 `outDir`）。
 - 因此同一份编排在任意目录都能跑；`{{cwd}}` 在 `orchestrate run` 的 cwd 上解析。
+- 某个变量的值恰好写成 `$ENV:NAME` 时，运行期取进程环境变量（未设置 → 空串）。
+  内置案例用它引用账号之类的个人信息，避免把值写进随包分发的数据。
 
 ## 2. 数据结构
 

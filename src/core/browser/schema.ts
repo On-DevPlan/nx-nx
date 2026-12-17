@@ -32,6 +32,7 @@ export const browserStepSchema = z.object({
   waitFor: z.enum(['visible', 'hidden', 'attached', 'detached']).optional(),
   waitForMs: z.number().nonnegative().optional(),
   path: z.string().optional(), // screenshot / download 的落盘路径
+  expect: z.string().optional(), // download：期望的文件名（站点给的 suggestedFilename），不符即失败
   label: z.string().optional(), // 报告里显示的名字
   timeout: z.number().positive().optional(), // 单步超时（毫秒）
 });
@@ -106,6 +107,25 @@ export function parseWorkflow(input: unknown): Workflow {
 /** 解析 browser 节点的 config。 */
 export function parseBrowserConfig(input: unknown): BrowserNodeConfig {
   return browserNodeConfigSchema.parse(input);
+}
+
+/**
+ * 变量袋里的 `$ENV:NAME` 取进程环境变量（未设置 → 空字符串）。
+ *
+ * 为什么需要：内置工作流 / 编排案例是随包分发的数据，不能把账号之类的
+ * 个人信息写进仓库；用一层显式引用把「值」留在运行环境里。只认整个值
+ * 恰好是 `$ENV:NAME` 的写法，不做字符串内展开，避免把 env 意外拼进选择器。
+ */
+export function resolveEnvRefs(
+  vars: Record<string, string>,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(vars)) {
+    const m = /^\$ENV:([A-Za-z_][A-Za-z0-9_]*)$/.exec(value.trim());
+    out[key] = m ? (env[m[1] as string] ?? '') : value;
+  }
+  return out;
 }
 
 /**

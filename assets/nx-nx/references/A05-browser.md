@@ -43,10 +43,17 @@
 | `select` | `selector`, `value` | 下拉选择 |
 | `text` | `selector`, 可选 `as` | 读文本进变量 |
 | `probe` | `selector`, 可选 `as` | 探测元素存在 → 变量写 `1`/`0`，配 `when` 做分支 |
+| `download` | `selector`, `path`；可选 `expect` | 点击并等真实 download 事件存到 `path`；`expect` 是期望文件名，不符即失败 |
 | `snapshot` / `screenshot` | `path`（截图） | 记录页面快照 / 截图 |
 
 选择器用 CSS；`button:has-text('转换')` 这类 Playwright 文本选择器也支持。
 所有字符串字段都做 `{{var}}` 插值。
+
+流程 `vars` 里的值如果恰好写成 `$ENV:NAME`，运行期取同名环境变量（未设置 → 空串）：
+内置流程用它引用账号等个人信息，仓库里只留引用不留值。
+
+`download` 的 `expect` 用来区分「点了对的按钮」与「下载事件成功但内容是别人的」：
+站点常有历史任务行，旧行的下载按钮同样可点；文件名不符时会在落盘前失败并清掉目标文件。
 
 ## 2.5 有头 / 无头模式
 
@@ -75,8 +82,12 @@ CLI 报告与面板看板都会标出来，例如 `无头（headless）（overri
 - `rivexport-convert`：打开 <https://rivexport.ltd/> → `probe` 判断是否未登录 → 未登录则填邮箱并点「进入」 →
   等 `input[type=file][accept=".rev"]` 出现 → 上传 `{{revFile}}` →
   点 `button:has-text('转换')` 后**立即结束**（不等转换成功/失败，半自动/观察用）。
-- `rivexport-dispatch`：在 convert 的基础上继续等任务行出现文字为「下载」的按钮 →
+- `rivexport-dispatch`：在 convert 的基础上继续等**本次上传的那一行**出现文字为「下载」的按钮 →
   点击并触发下载到 `{{rivFile}}`（完整链，`nx-nx orchestrate run --name rivexport` 的节点 2）。
+  队列会保留历史任务行（旧行也有「下载」），所以流程先等队列渲染完再上传，
+  然后「转换」与「下载」都锁定 `.queue__body > .row-wrap:first-child`（最新一行）且该行
+  `.row__name[title]` 为 `{{revName}}`（Playwright 文本伪类放进 `:has()` 不生效，用属性做纯 CSS 匹配），
+  下载再用 `expect: "{{rivName}}"` 兜底。
 
 ```bash
 nx-nx browser run --name rivexport-convert

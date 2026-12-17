@@ -5,7 +5,7 @@
 // 零依赖可单测；缺依赖时给出可操作的错误，而不是让整个 nx-nx 装载失败。
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { external } from '../errors/index.js';
 import type { ModeSource } from './mode.js';
 import type { BrowserStep } from './schema.js';
@@ -234,9 +234,25 @@ async function runStep(
       // 先挂监听再点击：下载可能在 click 返回前就触发，晚挂会漏掉事件。
       const wait = page.waitForEvent('download', { timeout });
       await page.click(step.selector, { timeout });
-      const dl = (await wait) as { saveAs(path: string): Promise<void>; suggestedFilename?(): string };
+      const dl = (await wait) as {
+        saveAs(path: string): Promise<void>;
+        cancel?(): Promise<void>;
+        suggestedFilename?(): string;
+      };
+      const suggested = dl.suggestedFilename?.();
+      // expect：站点用 suggestedFilename 表明「这是哪个产物」。队列里常有旧任务行，
+      // 一旦点错行，下载事件照样会成功，只是内容是别人的 —— 这里在落盘前拦下，
+      // 并清掉目标路径，免得把上一次的旧产物留在原位冒充本次结果。
+      if (step.expect && suggested && basename(suggested).toLowerCase() !== basename(step.expect).toLowerCase()) {
+        await dl.cancel?.();
+        rmSync(target, { force: true });
+        throw external(
+          `download 产物名不符：期望 ${basename(step.expect)}，站点给出 ${basename(suggested)}` +
+            `（可能点到了队列里的旧任务行：确认 selector 锁定了本次上传的那一行）`,
+        );
+      }
       await dl.saveAs(target);
-      return `下载 → ${target}${dl.suggestedFilename ? `（${dl.suggestedFilename()}）` : ''}`;
+      return `下载 → ${target}${suggested ? `（${suggested}）` : ''}`;
     }
     case 'probe': {
       requireSelector(step);

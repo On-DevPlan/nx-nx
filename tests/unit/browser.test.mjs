@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..', '..');
-const { parseWorkflow, interpolate, evalWhen, parseBrowserConfig } = await import(
+const { parseWorkflow, interpolate, evalWhen, parseBrowserConfig, resolveEnvRefs } = await import(
   new URL('../../src/core/browser/schema.ts', import.meta.url).href
 );
 const { executeWorkflow, previewWorkflow, parseSet } = await import(
@@ -38,6 +38,8 @@ test('内置 rivexport-convert 是 YAML，步骤序列与真站验证顺序一�
   assert.equal(cfg.steps[2].as, 'needsLogin');
   assert.equal(cfg.steps[3].when, '{{needsLogin}} == 1');
   assert.equal(cfg.steps[3].value, '{{email}}');
+  // 内置数据不落个人邮箱：email 声明为 $ENV:RIVEXPORT_EMAIL，运行期取值。
+  assert.equal(workflow.vars.email, '$ENV:RIVEXPORT_EMAIL');
   assert.equal(cfg.steps[4].when, '{{needsLogin}} == 1');
   assert.deepEqual(cfg.steps[6].files, ['{{revFile}}']);
   assert.equal(cfg.steps[8].selector, "button:has-text('转换')");
@@ -177,13 +179,25 @@ test('service list / show / dry：报 YAML 格式并给出插值后的步骤', a
   assert.equal(node.browser.session, 'rivexport');
   assert.equal(node.steps.length, 9);
   assert.equal(node.steps[0].url, 'https://rivexport.ltd/');
-  assert.equal(node.steps[3].value, 'flowot6@gmail.com');
+  // 邮箱来自环境变量，内置数据里没有值；本机未设置时插值为空。
+  assert.equal(node.steps[3].value, process.env.RIVEXPORT_EMAIL ?? '');
   assert.deepEqual(node.steps[6].files, ['D:/tmp/export/sand-fill.rev']);
   assert.match(render(dry), /预览 rivexport-convert/);
 
   const overridden = await dispatch('dry', { name: 'rivexport-convert', set: ['email=x@y.com'] });
   assert.equal(overridden.op, 'dry');
   assert.equal(overridden.nodes[0].steps[3].value, 'x@y.com');
+});
+
+test('$ENV:NAME 变量引用：整值匹配才取值，未设置得空串，不参与字符串内展开', () => {
+  assert.deepEqual(
+    resolveEnvRefs({ email: '$ENV:RIVEXPORT_EMAIL', plain: 'a@b.com' }, { RIVEXPORT_EMAIL: 'x@y.com' }),
+    { email: 'x@y.com', plain: 'a@b.com' },
+  );
+  assert.deepEqual(resolveEnvRefs({ email: '$ENV:RIVEXPORT_EMAIL' }, {}), { email: '' });
+  assert.deepEqual(resolveEnvRefs({ s: 'prefix-$ENV:RIVEXPORT_EMAIL' }, { RIVEXPORT_EMAIL: 'x@y.com' }), {
+    s: 'prefix-$ENV:RIVEXPORT_EMAIL',
+  });
 });
 
 test('{{var}} 插值：字符串 / 数组 / 对象递归，未定义变量原样保留', () => {
@@ -520,16 +534,35 @@ test('内置 rivexport-dispatch：上传 → 转换 → 等结果 → 下载 .ri
   assert.equal(cfg.session, '{{session}}');
   assert.deepEqual(
     cfg.steps.map((s) => s.action),
-    ['open', 'wait', 'probe', 'fill', 'click', 'wait', 'upload', 'wait', 'click', 'wait', 'download'],
+    ['open', 'wait', 'probe', 'fill', 'click', 'wait', 'wait', 'upload', 'wait', 'wait', 'click', 'wait', 'download'],
   );
-  const waitDone = cfg.steps[9];
+  // 队列列表异步渲染：上传前先等它加载完，避免上传回包与首刷相撞导致「转换」没提交。
+  assert.equal(cfg.steps[6].waitForMs, 2000);
+  // 「转换」也锁定本次任务行（第一行 + 文件名），不点历史行里的按钮。
+  const convertWait = cfg.steps[8];
+  assert.match(convertWait.selector, /\.row-wrap:first-child/);
+  assert.match(convertWait.selector, /\.row__name\[title='\{\{revName\}\}'\]/);
+  assert.match(convertWait.selector, /text-is\('转换'\)/);
+  assert.equal(convertWait.timeout, 120000);
+  const convertClick = cfg.steps[10];
+  assert.equal(convertClick.selector, convertWait.selector);
+  const waitDone = cfg.steps[11];
   assert.equal(waitDone.timeout, 600000);
+  // 队列里有历史任务行：必须锁定「第一行 + 本次上传的文件名」，不能只匹配文本。
+  // 用 title 属性做纯 CSS 匹配（Playwright 文本伪类放进 :has() 不生效）。
+  assert.match(waitDone.selector, /\.row-wrap:first-child/);
+  assert.match(waitDone.selector, /\.row__name\[title='\{\{revName\}\}'\]/);
   assert.match(waitDone.selector, /text-is\('下载'\)/);
-  const dl = cfg.steps[10];
+  const dl = cfg.steps[12];
   assert.equal(dl.path, '{{rivFile}}');
+  assert.equal(dl.expect, '{{rivName}}');
+  assert.match(dl.selector, /\.row-wrap:first-child/);
+  assert.match(dl.selector, /\.row__name\[title='\{\{revName\}\}'\]/);
   assert.match(dl.selector, /text-is\('下载'\)/);
   // 下载步骤与其它步骤走同一张 schema，不需要额外解析分支
   assert.equal(dl.timeout, 120000);
+  // 内置数据不带邮箱
+  assert.equal(workflow.vars.email, '$ENV:RIVEXPORT_EMAIL');
 });
 
 

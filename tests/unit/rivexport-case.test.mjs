@@ -88,7 +88,9 @@ test('流程变量：内置 cwd/project + 声明顺序展开，脚本参数与�
   assert.equal(vars.project, 'rive-demo-proj');
   assert.equal(vars.outDir, `${cwd}/output`);
   assert.equal(vars.revFile, `${cwd}/output/rive-demo-proj.rev`);
+  assert.equal(vars.revName, 'rive-demo-proj.rev');
   assert.equal(vars.rivFile, `${cwd}/output/rive-demo-proj.riv`);
+  assert.equal(vars.rivName, 'rive-demo-proj.riv');
 
   const calls = [];
   const r = await executeOrchestration(flow, {
@@ -114,9 +116,31 @@ test('流程变量：内置 cwd/project + 声明顺序展开，脚本参数与�
   assert.deepEqual(calls[0][2].args, [`--project=${cwd}`, `--out-dir=${cwd}/output`]);
   assert.deepEqual(calls[1][2].set, {
     revFile: `${cwd}/output/rive-demo-proj.rev`,
+    revName: 'rive-demo-proj.rev',
     rivFile: `${cwd}/output/rive-demo-proj.riv`,
+    rivName: 'rive-demo-proj.riv',
   });
   assert.deepEqual(calls[2][2].args, [`--project=${cwd}`, `--out-dir=${cwd}/output`]);
+});
+
+test('流程变量支持 $ENV:NAME：内置案例可引用运行环境，不把个人信息写进数据', () => {
+  process.env.NXNX_TEST_EMAIL = 'demo@example.com';
+  try {
+    const vars = resolveFlowVars(
+      {
+        version: 1,
+        name: 'env-flow',
+        nodes: [],
+        edges: [],
+        vars: { email: '$ENV:NXNX_TEST_EMAIL', outDir: '{{cwd}}/output' },
+      },
+      'C:/work/rive-demo',
+    );
+    assert.equal(vars.email, 'demo@example.com');
+    assert.equal(vars.outDir, 'C:/work/rive-demo/output');
+  } finally {
+    delete process.env.NXNX_TEST_EMAIL;
+  }
 });
 
 test('存储：内置案例并列显示，同名保存生成用户副本，内置案例本身不可删除', async () => {

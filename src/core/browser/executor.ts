@@ -10,6 +10,7 @@ import {
   evalWhen,
   interpolate,
   parseBrowserConfig,
+  resolveEnvRefs,
   type BrowserStep,
   type Workflow,
 } from './schema.js';
@@ -72,7 +73,8 @@ export function parseSet(items: string[] | undefined): Record<string, string> {
 
 /** 按序遍历节点执行；任一节点失败即中止，跳过节点记 skipped。 */
 export async function executeWorkflow(workflow: Workflow, opts: ExecOptions = {}): Promise<ExecutionResult> {
-  const vars: Record<string, string> = { ...workflow.vars, ...(opts.set ?? {}) };
+  // workflow.vars 里的 `$ENV:NAME` 在运行期取环境变量：内置流程不落账号等个人信息。
+  const vars: Record<string, string> = resolveEnvRefs({ ...workflow.vars, ...(opts.set ?? {}) });
   const reports: NodeReport[] = [];
   const driver = opts.driver ?? runBrowserSteps;
 
@@ -161,7 +163,7 @@ export function previewWorkflow(
   workflow: Workflow,
   opts: { set?: Record<string, string>; headless?: boolean } = {},
 ): PreviewResult {
-  const vars: Record<string, string> = { ...workflow.vars, ...(opts.set ?? {}) };
+  const vars: Record<string, string> = resolveEnvRefs({ ...workflow.vars, ...(opts.set ?? {}) });
   const nodes: PreviewNode[] = [];
 
   for (const node of workflow.nodes) {

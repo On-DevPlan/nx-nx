@@ -5,7 +5,9 @@
   "vars": {
     "outDir": "{{cwd}}/output",
     "revFile": "{{outDir}}/{{project}}.rev",
-    "rivFile": "{{outDir}}/{{project}}.riv"
+    "revName": "{{project}}.rev",
+    "rivFile": "{{outDir}}/{{project}}.riv",
+    "rivName": "{{project}}.riv"
   },
   "nodes": [
     {
@@ -29,7 +31,9 @@
         "workflow": "rivexport-dispatch",
         "vars": {
           "revFile": "{{revFile}}",
-          "rivFile": "{{rivFile}}"
+          "revName": "{{revName}}",
+          "rivFile": "{{rivFile}}",
+          "rivName": "{{rivName}}"
         }
       }
     },
