@@ -23,6 +23,8 @@ export interface NodeRun {
   detail?: string;
   /** 脚本的 stdout（截断），浏览器节点给出步骤级摘要 */
   output?: string;
+  /** 该节点产出的变量（下游用 {{节点id.变量名}} 引用；output 是完整输出的别名） */
+  outputs?: Record<string, string>;
   durationMs: number;
 }
 
@@ -73,6 +75,49 @@ function clip(text: string): string {
   return text.length > OUTPUT_LIMIT ? text.slice(0, OUTPUT_LIMIT) + '\n…（已截断）' : text;
 }
 
+/**
+ * 从脚本 stdout 提取输出变量：
+ *   - 每行 `key=value`（key 以字母/下划线开头）
+ *   - 整段 stdout 若是 JSON 对象，取顶层键值
+ *   - 始终有 `output` = 去首尾空白的完整 stdout
+ * 声明了 outputs 但没产出的键补空串，方便下游引用时不至于留下 {{n1.x}} 字面量。
+ */
+export function extractScriptOutputs(stdout: string, declared: string[] = []): Record<string, string> {
+  const text = stdout.trim();
+  const out: Record<string, string> = { output: text };
+  if (text.startsWith('{') && text.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (v === null || v === undefined) continue;
+          out[k] = typeof v === 'string' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v);
+        }
+      }
+    } catch {
+      // 不是合法 JSON：按行解析
+    }
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*([A-Za-z_][\w.-]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!m) continue;
+    const raw = m[2] ?? '';
+    out[m[1] as string] = raw.replace(/^(['"])(.*)\1$/, '$2');
+  }
+  for (const key of declared) {
+    if (!(key in out)) out[key] = '';
+  }
+  return out;
+}
+
+function mergeNodeOutputs(
+  bag: Record<string, string>,
+  nodeId: string,
+  outputs: Record<string, string>,
+): void {
+  for (const [k, v] of Object.entries(outputs)) bag[`${nodeId}.${k}`] = v;
+}
+
 function resourceOf(node: OrchestrationNode): string {
   return node.type === 'script' ? node.config.script : node.config.workflow;
 }
@@ -99,6 +144,9 @@ export async function executeOrchestration(
   const scriptRunner = opts.scriptRunner ?? defaultScriptRunner;
   const browserRunner = opts.browserRunner ?? defaultBrowserRunner;
   const vars = resolveFlowVars(flow, opts.cwd);
+  // 运行时变量袋：基础变量 + 已跑完节点的输出变量（key 形如 n1.token）。
+  // 下游节点的参数 / 浏览器 vars / 共享面板都从这一份插值，实现节点间传值。
+  const runtimeVars: Record<string, string> = { ...vars };
   const runs: NodeRun[] = [];
 
   for (const node of order) {
@@ -107,8 +155,8 @@ export async function executeOrchestration(
     try {
       if (node.type === 'script') {
         const r = await scriptRunner(node.config.script, {
-          args: interpolate(node.config.args, vars),
-          shared: node.config.panel ? interpolate(node.config.panel, vars) : undefined,
+          args: interpolate(node.config.args, runtimeVars),
+          shared: node.config.panel ? interpolate(node.config.panel, runtimeVars) : undefined,
         });
         const output = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n');
         if (r.code !== 0) {
@@ -121,17 +169,20 @@ export async function executeOrchestration(
           });
           return { ok: false, flow: flow.name, nodes: runs, error: `节点 ${node.id} 失败：脚本退出码 ${r.code}` };
         }
+        const outputs = extractScriptOutputs(r.stdout, node.outputs);
+        mergeNodeOutputs(runtimeVars, node.id, outputs);
         runs.push({
           ...base,
           status: 'ok',
           output: output ? clip(output) : undefined,
+          outputs,
           durationMs: Date.now() - started,
         });
         continue;
       }
 
       const r = await browserRunner(node.config.workflow, {
-        set: interpolate(node.config.vars, vars),
+        set: interpolate(node.config.vars, runtimeVars),
         headless: node.config.headless,
       });
       const lines = r.nodes.flatMap((n) => {
@@ -141,11 +192,16 @@ export async function executeOrchestration(
         );
         return [head, ...steps];
       });
+      const summary = lines.join('\n');
+      const outputs: Record<string, string> = { output: summary, ...(r.vars ?? {}) };
+      for (const key of node.outputs ?? []) if (!(key in outputs)) outputs[key] = '';
+      if (r.ok) mergeNodeOutputs(runtimeVars, node.id, outputs);
       runs.push({
         ...base,
         status: r.ok ? 'ok' : 'failed',
         detail: r.error,
-        output: lines.length ? clip(lines.join('\n')) : undefined,
+        output: lines.length ? clip(summary) : undefined,
+        outputs: r.ok ? outputs : undefined,
         durationMs: Date.now() - started,
       });
       if (!r.ok) {

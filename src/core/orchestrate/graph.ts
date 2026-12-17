@@ -27,32 +27,42 @@ function label(node: OrchestrationNode): string {
 }
 
 /**
- * 连一条 from → to 的边，并就地检查单链约束。
- * 失败时抛出可直接展示给用户的原因（画布把它放进 Alert）。
+ * 检查 from → to 能不能连：合法返回 null，非法返回可直接展示的原因。
+ * 画布的 canAddLine（拖线预览阶段）和 connectEdge（提交阶段）共用这一份规则。
  */
-export function connectEdge(flow: Orchestration, from: string, to: string): Orchestration {
-  if (from === to) throw badInput('节点不能连到自己');
-
-  const a = findByNode(flow, from);
-  const b = findByNode(flow, to);
+export function validateConnect(flow: Orchestration, from: string, to: string): string | null {
+  if (from === to) return '节点不能连到自己';
+  const a = flow.nodes.find((n) => n.id === from);
+  const b = flow.nodes.find((n) => n.id === to);
+  if (!a) return `节点不存在: ${from}`;
+  if (!b) return `节点不存在: ${to}`;
 
   if (flow.edges.some((e) => e.from === from && e.to === to)) {
-    throw badInput(`连线已存在：${label(a)} → ${label(b)}`);
+    return `连线已存在：${label(a)} → ${label(b)}`;
   }
   const out = flow.edges.find((e) => e.from === from);
   if (out) {
     const tail = flow.nodes.find((n) => n.id === out.to);
-    throw badInput(`「${label(a)}」已有出边 → ${tail ? label(tail) : out.to}；单链只允许一出一进`);
+    return `「${label(a)}」已有出边 → ${tail ? label(tail) : out.to}；单链只允许一出一进`;
   }
   const inc = flow.edges.find((e) => e.to === to);
   if (inc) {
     const head = flow.nodes.find((n) => n.id === inc.from);
-    throw badInput(`「${label(b)}」已有入边 ← ${head ? label(head) : inc.from}；单链只允许一出一进`);
+    return `「${label(b)}」已有入边 ← ${head ? label(head) : inc.from}；单链只允许一出一进`;
   }
   if (reaches(flow, to, from)) {
-    throw badInput(`连线会成环：${label(a)} → ${label(b)} 已经能绕回 ${label(a)}`);
+    return `连线会成环：${label(a)} → ${label(b)} 已经能绕回 ${label(a)}`;
   }
+  return null;
+}
 
+/**
+ * 连一条 from → to 的边，并就地检查单链约束。
+ * 失败时抛出可直接展示给用户的原因（画布把它放进 Alert）。
+ */
+export function connectEdge(flow: Orchestration, from: string, to: string): Orchestration {
+  const err = validateConnect(flow, from, to);
+  if (err) throw badInput(err);
   return { ...flow, edges: [...flow.edges, { from, to }] };
 }
 
@@ -142,4 +152,44 @@ export function arrangeChain(flow: Orchestration): Orchestration {
   }
   const place = new Map(order.map((n, i) => [n.id, { x: LAYOUT_X, y: LAYOUT_Y + i * LAYOUT_GAP }]));
   return { ...flow, nodes: flow.nodes.map((n) => ({ ...n, ...(place.get(n.id) ?? {}) })) };
+}
+
+/** 画布/节点配置面板可引用的变量：内置 + 流程变量 + 上游节点的输出变量。 */
+export interface VarRef {
+  /** 引用键：写进 {{key}} 的名字 */
+  key: string;
+  label: string;
+  kind: 'builtin' | 'flow' | 'node';
+}
+
+/**
+ * 给定节点，列出它在参数里可以引用的变量：
+ * 上游节点按单链顺序取（只包含排在它前面的节点），本节点自己的输出不能自引用。
+ * 链路不合法时退回数组顺序，保证编辑期仍然有可选项。
+ */
+export function availableVarsFor(flow: Orchestration, nodeId: string | null): VarRef[] {
+  const refs: VarRef[] = [
+    { key: 'cwd', label: '当前目录', kind: 'builtin' },
+    { key: 'project', label: '目录名', kind: 'builtin' },
+  ];
+  for (const key of Object.keys(flow.vars ?? {})) {
+    refs.push({ key, label: '流程变量', kind: 'flow' });
+  }
+  if (!nodeId) return refs;
+  let order: OrchestrationNode[];
+  try {
+    order = chainOrder(flow);
+  } catch {
+    order = flow.nodes;
+  }
+  const idx = order.findIndex((n) => n.id === nodeId);
+  if (idx < 0) return refs;
+  for (const node of order.slice(0, idx)) {
+    const names = new Set<string>(node.outputs ?? []);
+    names.add('output');
+    for (const name of names) {
+      refs.push({ key: `${node.id}.${name}`, label: `${node.title || node.id} 输出`, kind: 'node' });
+    }
+  }
+  return refs;
 }

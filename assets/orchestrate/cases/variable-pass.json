@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "variable-pass",
+  "description": "节点间变量传递：脚本输出 token/url → 下游脚本引用 → 结果 JSON 再传给浏览器节点",
+  "vars": {},
+  "nodes": [
+    {
+      "id": "n1",
+      "type": "script",
+      "title": "产出变量",
+      "x": 40,
+      "y": 28,
+      "outputs": ["token", "url"],
+      "config": { "script": "pass-vars-produce", "args": [] }
+    },
+    {
+      "id": "n2",
+      "type": "script",
+      "title": "引用 n1 的输出",
+      "x": 40,
+      "y": 144,
+      "outputs": ["receivedToken"],
+      "config": {
+        "script": "pass-vars-consume",
+        "args": ["--token={{n1.token}}", "--url={{n1.url}}"]
+      }
+    },
+    {
+      "id": "n3",
+      "type": "script",
+      "title": "引用 n2 的输出",
+      "x": 40,
+      "y": 260,
+      "config": {
+        "script": "pass-vars-consume",
+        "args": ["--token={{n2.receivedToken}}", "--url={{n1.output}}"]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "n1", "to": "n2" },
+    { "from": "n2", "to": "n3" }
+  ]
+}

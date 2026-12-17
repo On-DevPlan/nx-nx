@@ -785,9 +785,9 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 1100px) {
   .oc-grid { grid-template-columns: 1fr; }
 }
-.oc-flows .ant-card-body { display: flex; flex-direction: column; padding: 8px; }
+.oc-flows .semi-card-body { display: flex; flex-direction: column; padding: 8px; }
 .oc-flow-meta { font-size: 11px; margin-top: 2px; }
-.oc-res .ant-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+.oc-res .semi-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
 .oc-res-head { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 2px; }
 .oc-res-item { display: flex; align-items: flex-start; gap: 4px; padding: 4px 0; border-bottom: 1px dashed var(--line, #e8e8e8); }
 .oc-res-main { min-width: 0; flex: 1; }
@@ -795,36 +795,56 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .oc-res-desc, .oc-res-meta { font-size: 11px; line-height: 16px; }
 .oc-res .cli-hint { margin-top: 8px; }
 
-.oc-canvas-card .ant-card-body { padding: 0; }
+.oc-canvas-card .semi-card-body { padding: 0; }
 .oc-chain { font-size: 11px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* React Flow 容器：高度必须显式给（它自己是绝对定位撑满父级）。 */
+/* FlowGram 容器：高度必须显式给（工作台层绝对定位撑满父级）。 */
 .oc-canvas {
   position: relative;
   height: 72vh;
   min-height: 420px;
   background: #fbfbfa;
   border-radius: 6px;
+  overflow: hidden;
 }
+.oc-fg-canvas > div { width: 100%; height: 100%; }
+.oc-fg-canvas .gedit-playground-container, .oc-fg-canvas .gedit-playground { width: 100%; height: 100%; }
 .oc-canvas-empty { font-size: 12px; }
 
-/* React Flow 默认主题偏「蓝 + 圆角」，收到本骨架的黑白灰里 */
-.oc-canvas .react-flow__attribution { background: transparent; font-size: 10px; color: var(--mid); }
-.oc-canvas .react-flow__controls { box-shadow: none; border: 1px solid var(--soft-2); }
-.oc-canvas .react-flow__controls-button {
-  background: var(--paper);
-  border-bottom: 1px solid var(--soft-2);
-  color: var(--ink);
+/* 画布工具条 / 小地图（coze 工具栏形态，Semi UI 按钮） */
+.oc-fg-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--paper, #fff);
+  border: 1px solid var(--soft-2, #e5e5e2);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
-.oc-canvas .react-flow__controls-button:hover { background: var(--soft); }
-.oc-canvas .react-flow__minimap {
-  border: 1px solid var(--soft-2);
-  border-radius: 4px;
-  background: var(--paper);
+.oc-fg-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  width: 160px;
+  height: 100px;
+  padding: 4px;
+  background: var(--paper, #fff);
+  border: 1px solid var(--soft-2, #e5e5e2);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
 }
-.oc-canvas .react-flow__edge-path { stroke: #9aa0a6; stroke-width: 1.6; }
-.oc-canvas .react-flow__edge.selected .react-flow__edge-path,
-.oc-canvas .react-flow__edge:hover .react-flow__edge-path { stroke: var(--ink); }
-.oc-canvas .react-flow__connection-path { stroke: #9aa0a6; stroke-width: 1.6; }
+/* 节点卡在 FlowGram 里由 portal 绝对定位，宽度与交互自己给 */
+.oc-canvas .oc-node {
+  width: 216px;
+  cursor: default;
+}
+.oc-canvas .oc-node .workflow-port-render { cursor: crosshair; }
 
 .oc-node {
   background: var(--paper);
@@ -839,15 +859,6 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .oc-node.is-browser { border-left: 3px solid #2f7d4f; }
 .oc-node.is-ok { border-color: #7f858c; }
 .oc-node.is-failed { border-color: var(--bad, #c0392b); }
-/* 端口：默认 6px 小圆点，悬停放大，提示「这里能拖线」。 */
-.oc-canvas .react-flow__handle.oc-port {
-  width: 8px;
-  height: 8px;
-  background: var(--paper);
-  border: 1.5px solid #9aa0a6;
-  transition: transform 0.1s, border-color 0.1s;
-}
-.oc-canvas .react-flow__handle.oc-port:hover { transform: scale(1.35); border-color: var(--ink); }
 .oc-node-head {
   display: flex;
   align-items: center;
@@ -857,6 +868,7 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
   cursor: grab;
 }
 .oc-node-head:active { cursor: grabbing; }
+.oc-node-head { cursor: grab; }
 .oc-node-index {
   flex: 0 0 16px;
   height: 16px;
@@ -933,8 +945,24 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .oc-vars-row { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 .oc-vars-key { flex: 0 0 96px; }
 
-.oc-inspector .ant-card-body { display: flex; flex-direction: column; }
+.oc-inspector .semi-card-body { display: flex; flex-direction: column; }
 .oc-inspector-body { display: flex; flex-direction: column; gap: 10px; }
 .oc-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
 .oc-flow-meta-form { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e8e8e5; }
 .oc-hit { font-size: 11px; margin-top: 8px; line-height: 16px; }
+
+/* 节点卡细节（FlowGram 版） */
+.oc-node-foot { display: inline; padding: 0; font-size: 10px; }
+.oc-node-body { padding-bottom: 6px; }
+.oc-run-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; display: inline-block; }
+.oc-run-dot.is-ok { background: #2f7d4f; }
+.oc-run-dot.is-failed { background: var(--bad, #c0392b); }
+.oc-run-outputs { margin: 0 0 6px 20px; display: flex; flex-direction: column; gap: 2px; }
+.oc-run-kv { font-size: 11px; overflow-wrap: anywhere; }
+.oc-pos-row { display: flex; gap: 4px; }
+.oc-var-refs { display: flex; flex-wrap: wrap; gap: 4px; }
+.oc-var-ref { cursor: pointer; }
+.oc-node.is-activated { border-color: #4d53e8; }
+/* Semi UI 卡片头部在窄栏里换行 */
+.oc-canvas-card .semi-card-header { flex-wrap: wrap; gap: 6px; }
+.oc-toolbar { flex-wrap: wrap; }

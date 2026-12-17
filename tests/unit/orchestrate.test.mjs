@@ -256,7 +256,7 @@ test('存储：save / show / list / remove 走数据目录，名字与正文不�
     assert.match(saved.path, /orchestrations[\\/]demo\.json$/);
     const loaded = store.loadOrchestration('demo');
     assert.deepEqual(loaded.flow.nodes.map((n) => n.id), ['a', 'b', 'c']);
-    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['demo', 'rivexport']);
+    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['demo', 'rivexport', 'variable-pass']);
 
     assert.throws(
       () => store.saveOrchestration('other', baseFlow()),
@@ -264,7 +264,7 @@ test('存储：save / show / list / remove 走数据目录，名字与正文不�
     );
     assert.throws(() => store.loadOrchestration('missing'), /编排不存在/);
     store.removeOrchestration('demo');
-    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['rivexport']);
+    assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['rivexport', 'variable-pass']);
   } finally {
     if (prev === undefined) delete process.env.NX_NX_HOME;
     else process.env.NX_NX_HOME = prev;
@@ -303,7 +303,7 @@ test('service：list / validate / save / show / remove 接线一致', async () =
     assert.equal(removed.ok, true);
     assert.deepEqual(
       (await dispatch('list', {})).items.map((i) => i.name),
-      ['rivexport'],
+      ['rivexport', 'variable-pass'],
     );
   } finally {
     if (prev === undefined) delete process.env.NX_NX_HOME;
@@ -379,4 +379,149 @@ test('CLI: 编排结构与正文名不一致时拦住（不会写出半份资产
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+// ---- 节点间参数 / 变量传递 ----
+
+const { extractScriptOutputs } = await import(
+  new URL('../../src/core/orchestrate/executor.ts', import.meta.url).href
+);
+
+test('变量传递：上游脚本 stdout 的 key=value / JSON 输出被下游参数引用并拿到值', async () => {
+  const flow = parseOrchestration({
+    version: 1,
+    name: 'pass-vars',
+    vars: { prefix: 'pre' },
+    nodes: [
+      {
+        id: 'n1',
+        type: 'script',
+        x: 0,
+        y: 0,
+        outputs: ['token', 'url'],
+        config: { script: 'produce', args: [] },
+      },
+      {
+        id: 'n2',
+        type: 'script',
+        x: 0,
+        y: 100,
+        config: { script: 'consume', args: ['--token={{n1.token}}', '--url={{ n1.url }}', '--out={{n1.output}}'] },
+      },
+      {
+        id: 'n3',
+        type: 'browser',
+        x: 0,
+        y: 200,
+        config: { workflow: 'wf', vars: { auth: '{{n2.exported}}', tok: '{{n1.token}}' } },
+      },
+      {
+        id: 'n4',
+        type: 'script',
+        x: 0,
+        y: 300,
+        config: { script: 'final', args: ['--wf={{n3.result}}', '--pre={{prefix}}'] },
+      },
+    ],
+    edges: [
+      { from: 'n1', to: 'n2' },
+      { from: 'n2', to: 'n3' },
+      { from: 'n3', to: 'n4' },
+    ],
+  }).flow;
+
+  const calls = [];
+  const scriptRunner = async (name, opts) => {
+    calls.push(['script', name, opts]);
+    if (name === 'produce') {
+      return { script: name, path: '/x', code: 0, stdout: 'token=tok-42\nurl=https://x/y\n', stderr: '', heap: [] };
+    }
+    if (name === 'consume') {
+      return { script: name, path: '/x', code: 0, stdout: JSON.stringify({ exported: 'from-n2' }), stderr: '', heap: [] };
+    }
+    return { script: name, path: '/x', code: 0, stdout: 'done', stderr: '', heap: [] };
+  };
+  const browserRunner = async (name, opts) => {
+    calls.push(['browser', name, opts]);
+    return { ok: true, workflow: name, nodes: [], vars: { ...opts.set, result: 'browser-ok' } };
+  };
+
+  const r = await executeOrchestration(flow, { scriptRunner, browserRunner, cwd: 'D:/proj/demo' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(calls[1][2].args, [
+    '--token=tok-42',
+    '--url=https://x/y',
+    '--out=token=tok-42\nurl=https://x/y',
+  ]);
+  assert.deepEqual(calls[2][2].set, { auth: 'from-n2', tok: 'tok-42' });
+  assert.deepEqual(calls[3][2].args, ['--wf=browser-ok', '--pre=pre']);
+  // 运行结果里带出每个节点的输出变量，面板可读
+  assert.equal(r.nodes[0].outputs.token, 'tok-42');
+  assert.equal(r.nodes[0].outputs.url, 'https://x/y');
+  assert.equal(r.nodes[1].outputs.exported, 'from-n2');
+  assert.equal(r.nodes[2].outputs.result, 'browser-ok');
+});
+
+test('变量传递：未定义引用原样保留；声明的 outputs 缺失时补空串', async () => {
+  assert.deepEqual(extractScriptOutputs('a=1\n"b"=x\n', ['a', 'missing']), {
+    output: 'a=1\n"b"=x',
+    a: '1',
+    missing: '',
+  });
+  assert.deepEqual(extractScriptOutputs('{"n":2,"s":"ok"}', ['n']), { output: '{"n":2,"s":"ok"}', n: '2', s: 'ok' });
+
+  const flow = parseOrchestration({
+    version: 1,
+    name: 'missing-ref',
+    nodes: [
+      { id: 'n1', type: 'script', x: 0, y: 0, config: { script: 'a', args: ['{{n2.nope}}'] } },
+      { id: 'n2', type: 'script', x: 0, y: 100, outputs: ['ghost'], config: { script: 'b', args: [] } },
+    ],
+    edges: [{ from: 'n1', to: 'n2' }],
+  }).flow;
+  const seen = [];
+  const r = await executeOrchestration(flow, {
+    scriptRunner: async (name, opts) => {
+      seen.push([name, opts.args]);
+      return { script: name, path: '/x', code: 0, stdout: '', stderr: '', heap: [] };
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(seen[0][1], ['{{n2.nope}}']);
+  assert.equal(r.nodes[1].outputs.ghost, '');
+});
+
+test('画布规则：validateConnect 给原因；availableVarsFor 只列上游输出', () => {
+  const flow = parseOrchestration({
+    version: 1,
+    name: 'vars',
+    vars: { outDir: '/tmp' },
+    nodes: [
+      { id: 'a', type: 'script', x: 0, y: 0, outputs: ['token'], config: { script: 'one', args: [] } },
+      { id: 'b', type: 'browser', x: 0, y: 100, config: { workflow: 'wf', vars: {} } },
+      { id: 'c', type: 'script', x: 0, y: 200, config: { script: 'two', args: [] } },
+    ],
+    edges: [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+    ],
+  }).flow;
+
+  // 完整链里 a 已有出边，a→c 被单链规则拒绝
+  assert.match(graph.validateConnect(flow, 'a', 'c'), /已有出边/);
+  assert.match(graph.validateConnect(flow, 'a', 'b'), /已存在/);
+  assert.match(graph.validateConnect(flow, 'a', 'zzz'), /节点不存在/);
+  assert.match(graph.validateConnect(flow, 'c', 'a'), /已有出边|已有入边|成环/);
+  // 只连了 b→c 时，a→b 是合法补链
+  const partial = { ...flow, edges: [{ from: 'b', to: 'c' }] };
+  assert.equal(graph.validateConnect(partial, 'a', 'b'), null);
+
+  const keysForC = graph.availableVarsFor(flow, 'c').map((r) => r.key);
+  assert.ok(keysForC.includes('cwd'));
+  assert.ok(keysForC.includes('outDir'));
+  assert.ok(keysForC.includes('a.token'));
+  assert.ok(keysForC.includes('a.output'));
+  assert.ok(keysForC.includes('b.output'));
+  assert.ok(!keysForC.includes('c.output'), '不能引用自己的输出');
+  assert.ok(!graph.availableVarsFor(flow, 'a').some((r) => r.kind === 'node'));
 });

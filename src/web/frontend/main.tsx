@@ -9,6 +9,7 @@ import App from './App.js';
 import { StoreProvider } from './store.js';
 import { ToastProvider } from './components/ui.js';
 import { ThemeProvider } from './components/theme.js';
+import '@douyinfe/semi-ui/dist/css/semi.min.css';
 import './style.css';
 
 const queryClient = new QueryClient({

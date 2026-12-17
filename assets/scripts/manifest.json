@@ -1,10 +1,16 @@
 {
   "scripts": [
     {
-      "name": "sync-nx-skills",
-      "description": "批量把各 nx 项目的随包 skill 强制覆盖安装到本机 skill 目录",
-      "usage": "nx-nx script run sync-nx-skills --root <扫描根目录> [--to <安装目录>] [--depth <层数>] [--filter <子串>] [--dry]",
-      "notes": "自己装：按固定规则直接拷贝并渲染 {{PROJECT_ROOT}} / {{NX_NX_ROOT}}，不调用各项目的 bin、不起额外子进程。"
+      "name": "pass-vars-consume",
+      "description": "变量传递演示：下游引用上游输出变量",
+      "usage": "nx-nx script run pass-vars-consume --token <值> --url <值>",
+      "notes": "编排输出变量示例；把收到的参数以 JSON 输出，供再下游引用。"
+    },
+    {
+      "name": "pass-vars-produce",
+      "description": "变量传递演示：上游输出 token / url",
+      "usage": "nx-nx script run pass-vars-produce",
+      "notes": "编排输出变量示例；stdout 的 key=value 行会被提取成 {{n1.token}} / {{n1.url}}。"
     },
     {
       "name": "rivexport-build",
@@ -17,6 +23,12 @@
       "description": "校验 rivexport 编排产物：output 里 .rev 与 .riv 都存在且非空",
       "usage": "nx-nx script run rivexport-check [--project <目录>] [--out-dir <目录>] [--rev <路径>] [--riv <路径>]",
       "notes": "作为编排最后一个节点，确认浏览器节点确实下载到了 .riv。"
+    },
+    {
+      "name": "sync-nx-skills",
+      "description": "批量把各 nx 项目的随包 skill 强制覆盖安装到本机 skill 目录",
+      "usage": "nx-nx script run sync-nx-skills --root <扫描根目录> [--to <安装目录>] [--depth <层数>] [--filter <子串>] [--dry]",
+      "notes": "自己装：按固定规则直接拷贝并渲染 {{PROJECT_ROOT}} / {{NX_NX_ROOT}}，不调用各项目的 bin、不起额外子进程。"
     }
   ]
 }

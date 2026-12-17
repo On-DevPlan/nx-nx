@@ -19,6 +19,8 @@ export const scriptNodeSchema = z.object({
   id: z.string().min(1),
   type: z.literal('script'),
   title: z.string().optional(),
+  /** 节点输出变量名：运行后从 stdout（key=value 行 / JSON 对象）里提取，供下游 {{节点id.变量名}} 引用 */
+  outputs: z.array(z.string().min(1)).optional(),
   ...position,
   config: z.object({
     /** 脚本名（assets/scripts/<name>.mjs；不带扩展名） */
@@ -34,6 +36,8 @@ export const browserNodeSchema = z.object({
   id: z.string().min(1),
   type: z.literal('browser'),
   title: z.string().optional(),
+  /** 节点输出变量名：运行后取工作流变量袋里的同名变量，供下游 {{节点id.变量名}} 引用 */
+  outputs: z.array(z.string().min(1)).optional(),
   ...position,
   config: z.object({
     /** 浏览器工作流名（assets/browser/workflows/<name>.yaml|json） */

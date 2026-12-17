@@ -1,21 +1,13 @@
-// 工作流编排画布（参考 coze 工作流编辑器的三栏形态）：
+// 工作流编排画布（coze 同款 FlowGram + Semi UI 三栏形态）：
 //   左「编排列表」/「资源面板」：脚本与浏览器工作流都是可加成节点的资源
-//   中「画布」：React Flow 节点图，可拖动 / 缩放 / 平移 / 从端口拖线
-//   右「节点配置」：所选节点的资源引用与参数；流程变量与描述在下方常驻
+//   中「画布」：FlowGram 自由布局工作台，可拖动 / 缩放 / 平移 / 小地图 / 网格吸附 / 端口拖线
+//   右「节点配置」：所选节点的资源引用、参数、输出变量与可用变量；流程变量与描述在下方常驻
 //
 // 执行语义是**单链**：连线顺序就是运行顺序；分支由脚本自己写，画布不假装支持 DAG。
 // 连线的合法性统一交给 core/orchestrate/graph.ts 判定，这里只负责把原因展示出来。
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Button, Card, Empty, Input, Popconfirm, Space, Spin, Tag, Tooltip } from 'antd';
-import {
-  ApartmentOutlined,
-  DeleteOutlined,
-  PlayCircleOutlined,
-  PlusOutlined,
-  ReloadOutlined,
-  SaveOutlined,
-  SearchOutlined,
-} from '@ant-design/icons';
+import { Banner, Button, Card, Empty, Input, Popconfirm, Space, Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { ListTree, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
 import { useStore } from '../../store.js';
 import type { DispatchResult, Resources } from '../../../../modules/orchestrate/service.js';
@@ -23,14 +15,11 @@ import type { Orchestration, OrchestrationNode } from '../../../../core/orchestr
 import {
   addNode as addNodeToFlow,
   arrangeChain,
-  connectEdge,
-  moveNode,
   nextNodeId,
   nextNodePosition,
-  removeEdge,
   removeNode as removeNodeFromFlow,
 } from '../../../../core/orchestrate/graph.js';
-import { Canvas } from './canvas.js';
+import { Canvas } from './flowgram/canvas.js';
 import { EmptyInspector, NodeInspector } from './inspector.js';
 import { FlowVarsEditor } from './vars-panel.js';
 import { RunPanel } from './run-panel.js';
@@ -135,28 +124,6 @@ export default function OrchestrateView() {
     setNodeId((cur) => (cur === id ? null : cur));
   };
 
-  /** 画布上从端口拖出的连线：单链约束由 core 判定，失败原因原样展示。 */
-  const connect = (from: string, to: string) => {
-    if (!flow) return;
-    try {
-      patchFlow(connectEdge(flow, from, to));
-      setHint('');
-    } catch (e) {
-      setHint(errMsg(e));
-    }
-  };
-
-  const disconnect = (from: string, to: string) => {
-    if (!flow) return;
-    patchFlow(removeEdge(flow, from, to));
-    setHint('');
-  };
-
-  const dragNode = (id: string, x: number, y: number) => {
-    if (!flow) return;
-    patchFlow(moveNode(flow, id, x, y));
-  };
-
   const createFlow = async () => {
     const name = newName.trim();
     if (!name) return;
@@ -241,26 +208,25 @@ export default function OrchestrateView() {
     <div className="oc-grid">
       <Card
         className="oc-flows"
-        size="small"
         title="编排"
-        extra={
-          <Tooltip title="刷新列表与资源">
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => setNonce((n) => n + 1)} />
+        headerExtraContent={
+          <Tooltip content="刷新列表与资源">
+            <Button size="small" theme="borderless" icon={<RefreshCw size={14} />} onClick={() => setNonce((n) => n + 1)} />
           </Tooltip>
         }
       >
-        <Space.Compact style={{ width: '100%', marginBottom: 8 }}>
+        <Space spacing={4} style={{ width: '100%', marginBottom: 8 }}>
           <Input
             size="small"
             placeholder="新编排名（字母/数字/-_）"
             value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onPressEnter={() => void createFlow()}
+            onChange={(v) => setNewName(v)}
+            onEnterPress={() => void createFlow()}
           />
-          <Button size="small" icon={<PlusOutlined />} onClick={() => void createFlow()}>
+          <Button size="small" icon={<Plus size={14} />} onClick={() => void createFlow()}>
             新建
           </Button>
-        </Space.Compact>
+        </Space>
         {flows.map((f) => (
           <button
             key={f.name}
@@ -270,7 +236,7 @@ export default function OrchestrateView() {
             <div className="tpl-name">
               {f.name}
               {f.builtin && (
-                <Tag color="gold" style={{ marginLeft: 6 }}>
+                <Tag color="orange" size="small" style={{ marginLeft: 6 }}>
                   内置案例
                 </Tag>
               )}
@@ -281,28 +247,23 @@ export default function OrchestrateView() {
             </div>
           </button>
         ))}
-        {!flows.length && (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无编排" style={{ margin: '16px 0' }} />
-        )}
+        {!flows.length && <Empty description="暂无编排" style={{ margin: '16px 0' }} />}
       </Card>
 
-      <Card
-        className="oc-res"
-        size="small"
-        title="资源"
-        extra={<Badge count={resources.scripts.length + resources.browsers.length} color="#8b9096" />}
-      >
+      <Card className="oc-res" title="资源">
         <Input
           size="small"
-          allowClear
-          prefix={<SearchOutlined />}
+          showClear
+          prefix={<Search size={13} />}
           placeholder="筛资源（名称 / 描述）"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(v) => setQ(v)}
           style={{ marginBottom: 8 }}
         />
         <div className="oc-res-head">
-          <Tag color="blue">脚本</Tag>
+          <Tag color="blue" size="small">
+            脚本
+          </Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
         {shownScripts.map((s) => (
@@ -311,11 +272,11 @@ export default function OrchestrateView() {
               <div className="oc-res-name mono">{s.name}</div>
               <div className="oc-res-desc muted">{s.description || s.usage || '（无描述）'}</div>
             </div>
-            <Tooltip title="加为脚本节点">
+            <Tooltip content="加为脚本节点">
               <Button
                 size="small"
-                type="text"
-                icon={<PlusOutlined />}
+                theme="borderless"
+                icon={<Plus size={14} />}
                 disabled={!flow}
                 onClick={() => addNode('script', s.name)}
               />
@@ -327,25 +288,27 @@ export default function OrchestrateView() {
         )}
 
         <div className="oc-res-head" style={{ marginTop: 12 }}>
-          <Tag color="green">浏览器自动化</Tag>
+          <Tag color="green" size="small">
+            浏览器自动化
+          </Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
         {shownBrowsers.map((b) => (
           <div className="oc-res-item" key={'b-' + b.name}>
             <div className="oc-res-main">
               <div className="oc-res-name mono">
-                {b.name} <Tag className="bw-format">{b.format.toUpperCase()}</Tag>
+                {b.name} <Tag className="bw-format" size="small">{b.format.toUpperCase()}</Tag>
               </div>
               <div className="oc-res-desc muted">{b.description || '（无描述）'}</div>
               <div className="muted oc-res-meta">
                 {b.nodeCount} 节点 · {b.stepCount} 步
               </div>
             </div>
-            <Tooltip title="加为浏览器节点">
+            <Tooltip content="加为浏览器节点">
               <Button
                 size="small"
-                type="text"
-                icon={<PlusOutlined />}
+                theme="borderless"
+                icon={<Plus size={14} />}
                 disabled={!flow}
                 onClick={() => addNode('browser', b.name)}
               />
@@ -360,21 +323,24 @@ export default function OrchestrateView() {
 
       <Card
         className="oc-canvas-card"
-        size="small"
         title={
           <span className="bw-title">
             <span>画布</span>
             {flow && <span className="bw-title-name mono">{flow.name}</span>}
-            {dirty && <Tag color="orange">未保存</Tag>}
+            {dirty && (
+              <Tag color="orange" size="small">
+                未保存
+              </Tag>
+            )}
           </span>
         }
-        extra={
-          <Space size={6} className="oc-toolbar">
+        headerExtraContent={
+          <Space spacing={6} className="oc-toolbar">
             {order.length > 0 && <span className="muted oc-chain">链路: {order.join(' → ')}</span>}
-            <Tooltip title="按链顺序竖直排列节点">
+            <Tooltip content="按链顺序竖直排列节点">
               <Button
                 size="small"
-                icon={<ApartmentOutlined />}
+                icon={<ListTree size={14} />}
                 disabled={!flow || !flow.nodes.length}
                 onClick={() => flow && patchFlow(arrangeChain(flow))}
               >
@@ -383,7 +349,7 @@ export default function OrchestrateView() {
             </Tooltip>
             <Button
               size="small"
-              icon={<SaveOutlined />}
+              icon={<Save size={14} />}
               loading={busy === 'save'}
               disabled={!flow || !dirty}
               onClick={() => void save()}
@@ -392,13 +358,20 @@ export default function OrchestrateView() {
             </Button>
             <Popconfirm
               title="运行这个编排？"
-              description="会按链路依次运行脚本与浏览器工作流。"
+              content="会按链路依次运行脚本与浏览器工作流。"
               okText="运行"
               cancelText="取消"
               disabled={!flow}
               onConfirm={() => void run()}
             >
-              <Button type="primary" size="small" icon={<PlayCircleOutlined />} loading={busy === 'run'} disabled={!flow}>
+              <Button
+                theme="solid"
+                type="primary"
+                size="small"
+                icon={<Play size={14} />}
+                loading={busy === 'run'}
+                disabled={!flow}
+              >
                 运行
               </Button>
             </Popconfirm>
@@ -411,8 +384,8 @@ export default function OrchestrateView() {
             >
               <Button
                 size="small"
-                danger
-                icon={<DeleteOutlined />}
+                type="danger"
+                icon={<Trash2 size={14} />}
                 disabled={!flow || selBuiltin}
                 title={selBuiltin ? '内置案例不可删除（保存后成为你的副本）' : undefined}
               />
@@ -420,13 +393,11 @@ export default function OrchestrateView() {
           </Space>
         }
       >
-        {err && <Alert type="error" showIcon message={err} style={{ marginBottom: 8 }} />}
+        {err && <Banner type="danger" description={err} closeIcon={null} style={{ marginBottom: 8 }} />}
         {hint && (
-          <Alert
+          <Banner
             type="warning"
-            showIcon
-            closable
-            message={hint}
+            description={hint}
             onClose={() => setHint('')}
             style={{ marginBottom: 8 }}
           />
@@ -437,35 +408,31 @@ export default function OrchestrateView() {
           </div>
         )}
         {!loading && !flow && (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="新建或选择一个编排，再从左侧资源面板加节点"
-            style={{ margin: '40px 0' }}
-          />
+          <Empty description="新建或选择一个编排，再从左侧资源面板加节点" style={{ margin: '40px 0' }} />
         )}
         {!loading && flow && (
           <Canvas
+            key={flow.name}
             flow={flow}
             order={order}
             selected={nodeId}
             runById={runById}
             onSelect={setNodeId}
-            onMove={dragNode}
-            onConnect={connect}
-            onRemoveNode={removeNode}
-            onRemoveEdge={disconnect}
+            onChange={patchFlow}
+            onHint={setHint}
           />
         )}
         {!loading && flow && runRes && <RunPanel res={runRes} />}
       </Card>
 
-      <Card size="small" className="oc-inspector" title="节点配置">
+      <Card className="oc-inspector" title="节点配置">
         {!node || !flow ? (
           <EmptyInspector />
         ) : (
           <NodeInspector
             key={node.id}
             node={node}
+            flow={flow}
             resources={resources}
             onChange={(patch) => patchNode(node.id, patch)}
             onRemove={() => removeNode(node.id)}
@@ -479,7 +446,7 @@ export default function OrchestrateView() {
                 size="small"
                 value={flow.description ?? ''}
                 placeholder="这条编排做什么"
-                onChange={(e) => patchFlow({ ...flow, description: e.target.value })}
+                onChange={(v) => patchFlow({ ...flow, description: v })}
               />
             </div>
             <FlowVarsEditor flow={flow} onChange={(vars) => patchFlow({ ...flow, vars })} />

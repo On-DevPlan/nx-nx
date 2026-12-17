@@ -12,10 +12,13 @@ export default tseslint.config(
       'node_modules/**',
       'templates/**',
       'src/web/frontend/public/**',
+      // coze-studio 原样复制过来的参考源码：保留字节不改，不做 lint/编译检查。
+      'src/web/frontend/page/orchestrate/coze-src/**',
       'coverage/**',
       // 本地工具产物（如 .tool/js-controller）是运行期数据，不按产品代码审。
       // 锚定仓库根：不要把模板里的 files/.tool 一并忽略。
       '/.tool/**',
+      '**/.tool/flowgram-probe/**',
       // temp/ 是运行期的手工作坊（e2e 脚本、浏览器验收 profile、截图），
       // 里面的东西只求能跑，不该被 lint 当成产品代码审。
       'temp/**',
