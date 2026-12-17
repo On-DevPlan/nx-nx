@@ -24,7 +24,7 @@ description: 当用户要「用 nx-nx 生成一个 CLI + Web 面板项目」「�
 | 写 / 跑 / 改一次性脚本 | `script list`、`script run`、`.mjs`、`@param` | 动手写脚本或运行前 | A01 | `references/A01-script.md` |
 | 跑短脚本 / 沙箱 / 变量堆 | `js sandbox`、`.short`、`js runs` | 纯计算、验算、看变量堆 | A01 | `references/A01-script.md` |
 | git 分支迁移 / 抽提交 / 解冲突 | `git i`、`git extract-commits`、`git abort`、`git resolve-conflicts` | 动分支结构或处理冲突前 | A04 | `references/A04-git.md` |
-| 浏览器自动化 / 把网页操作变成一个编排节点 | `browser run`、`browser list`、workflow JSON、`{{var}}` | 打开站点、登录、上传、点按钮这类整段操作 | A05 | `references/A05-browser.md` |
+| 浏览器自动化 / 把网页操作变成一个编排节点 | `browser run`、`browser dry`、YAML workflow、`{{var}}`、面板「浏览器」看板 | 打开站点、登录、上传、点按钮这类整段操作 | A05 | `references/A05-browser.md` |
 | 选模板 / 看选项 / 预览 / 生成 | `template list`、`describe`、`preview`、`create` | 生成项目第一步 | B01 | `references/B01-template.md` |
 | 生成后装依赖 / 跑测试 / 起面板 | `pnpm install`、`pnpm test`、`pnpm dev`、`pnpm start` | 项目刚生成或初始化失败 | B02 | `references/B02-init.md` |
 

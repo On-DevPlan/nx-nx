@@ -10,7 +10,7 @@
 // 图标；同一套线条风格也让「收起成图标轨道」时仍然可读。
 import { lazy } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
-import { FolderPlus, LayoutTemplate, SquareCode } from 'lucide-react';
+import { FolderPlus, LayoutTemplate, SquareCode, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface ViewDef {
@@ -45,5 +45,12 @@ export const VIEWS: readonly ViewDef[] = [
     hint: '长脚本走 Node、短脚本走沙箱；共享面板负责预置常量与函数',
     icon: SquareCode,
     component: lazy(() => import('./page/script/view')),
+  },
+  {
+    id: 'browser',
+    title: '浏览器',
+    hint: '浏览器自动化：YAML 步骤流程看板、变量展开与运行',
+    icon: Workflow,
+    component: lazy(() => import('./page/browser/view')),
   },
 ];

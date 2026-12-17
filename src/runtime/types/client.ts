@@ -87,12 +87,18 @@ export type CallParams<A> = (A extends { http: readonly [string, infer P extends
 // 一次调用的返回：run 的 Awaited 返回值
 export type CallResult<A> = A extends { run: (...a: any[]) => infer R } ? Awaited<R> : unknown;
 
+// 单次调用的可选控制项（如长耗时 action 需要放宽前端超时）。
+export interface CallOptions {
+  timeoutMs?: number;
+}
+
 // 整个类型安全客户端：键为全部 action id
 export type TypedClient<M extends readonly unknown[]> = ActionIds<AllActions<M>> extends infer Ids
   extends readonly string[]
   ? {
       [Id in Ids[number]]: (
         params: CallParams<FindAction<AllActions<M>, Id>>,
+        opts?: CallOptions,
       ) => Promise<CallResult<FindAction<AllActions<M>, Id>>>;
     }
   : Empty;

@@ -2,18 +2,21 @@
 
 > SOP：把一段浏览器操作序列化成一个节点，跑完能继续接下一个节点。
 > 用本机 Chrome（`channel: chrome`），不下载浏览器包；Playwright 按需加载。
+> 流程写成 **YAML**（JSON 同样支持，同一份 schema / 同一个执行器）。
 
 ## 0. 什么时候用
 
 | 场景 | 命令 |
 | --- | --- |
-| 看有哪些内置流程 | `nx-nx browser list` |
-| 只看 JSON 结构对不对（不起浏览器） | `nx-nx browser validate --name <名>` |
-| 看流程原文 | `nx-nx browser show --name <名>` |
+| 看有哪些内置工作流 | `nx-nx browser list` |
+| 只看结构对不对（不起浏览器） | `nx-nx browser validate --name <名>` |
+| 看流程原文（YAML/JSON） | `nx-nx browser show --name <名>` |
+| 干跑预览：插值后的步骤 | `nx-nx browser dry --name <名>` |
 | 跑流程 | `nx-nx browser run --name <名>` 或 `--file <路径>` |
 | 覆盖流程里的变量 | `nx-nx browser run --name <名> --set email=me@example.com` |
 
-`browser` 只有一条命令，`op` 是可选位置参数：`list` / `show` / `validate` / `run`（缺省 `run`）。
+`browser` 只有一条命令，`op` 是可选位置参数：`list` / `show` / `validate` / `dry` / `run`（缺省 `run`）。
+面板「浏览器」页 = 同一份数据的可视化看板（步骤卡片 + 原文 + 运行结果）。
 
 ## 1. 工作流怎么串
 
@@ -42,7 +45,7 @@
 选择器用 CSS；`button:has-text('转换')` 这类 Playwright 文本选择器也支持。
 所有字符串字段都做 `{{var}}` 插值。
 
-## 3. 内置案例：rivexport-convert
+## 3. 内置案例：rivexport-convert（YAML）
 
 打开 <https://rivexport.ltd/> → `probe` 判断是否未登录 → 未登录则填邮箱并点「进入」 →
 等 `input[type=file][accept=".rev"]` 出现 → 上传 `D:/tmp/export/sand-fill.rev` →
@@ -57,32 +60,78 @@ nx-nx browser run --name rivexport-convert --set email=other@example.com,revFile
 登录态靠 `config.session`（相对名）保留在 `~/.nx-nx/browser/sessions/<session>/`，
 下一次运行同样是这个 session 就无需重复登录。
 
-## 4. 写自己的流程
+## 4. 写自己的流程（YAML / JSON）
 
-复制 `assets/browser/workflows/rivexport-convert.json` 改字段，或新建 JSON：
+复制 `assets/browser/workflows/rivexport-convert.yaml` 改字段，或新建文件。
 
-```jsonc
-{
-  "version": 1,
-  "name": "my-flow",
-  "vars": { "site": "https://example.com" },
-  "nodes": [{
-    "id": "n1", "type": "browser",
-    "config": {
-      "headless": true, "channel": "chrome", "timeout": 30000,
-      "steps": [
-        { "action": "open", "url": "{{site}}" },
-        { "action": "click", "selector": "button.primary" }
-      ]
-    }
-  }]
-}
+**完整形态**（多个节点 / set 节点 / 条件节点）：
+
+```yaml
+version: 1
+name: my-flow
+description: 示例
+vars:
+  site: https://example.com
+  email: me@example.com
+nodes:
+  - id: one
+    type: browser
+    config:
+      session: my-session
+      headless: true
+      channel: chrome
+      timeout: 30000
+      steps:
+        - action: open
+          url: "{{site}}"
+        - action: probe
+          selector: 'form.login-form input'
+          as: needsLogin
+        - action: fill
+          selector: 'form.login-form input'
+          value: "{{email}}"
+          when: "{{needsLogin}} == 1"
+        - action: click
+          selector: "button:has-text('提交')"
 ```
 
-然后 `nx-nx browser validate --file ./my-flow.json && nx-nx browser run --file ./my-flow.json`。
+**步骤简写**（单个 browser 节点的糖）：顶层写 `steps` 与 `session` / `headless` / `channel` /
+`timeout`；省略 `version` 视为 1，节点 id 默认 `main`：
+
+```yaml
+name: quick
+description: 打开一个页面
+session: demo
+steps:
+  - action: open
+    url: https://example.com
+  - action: click
+    selector: "button:has-text('开始')"
+```
+
+**YAML 书写注意**：
+
+- 以 `{{` 开头的标量会被 YAML 当成 flow mapping → 模板变量和 `when` 必须加引号：
+  `url: "{{site}}"`、`when: "{{needsLogin}} == 1"`。
+- 含引号 / 冒号的选择器用引号包住：`'input[type="file"][accept=".rev"]'`、
+  `"button:has-text('转换')"`。
+- 字段类型不符由 schema 直接报错（带字段路径），不做静默转换。
+
+然后：
+
+```bash
+nx-nx browser validate --file ./my-flow.yaml
+nx-nx browser dry --file ./my-flow.yaml        # 看插值后的步骤
+nx-nx browser run --file ./my-flow.yaml
+```
 
 ## 5. 设计取舍
 
 - 扁平节点序列而非 DAG：够用且序列化/回放简单；复杂分支用 `when` + `probe`。
+- YAML 只是同一份 Workflow 契约的第二种序列化（解析后走同一张 zod schema + 同一个执行器），
+  不会和 JSON 分叉。JSON / YAML 文件同名冲突会直接报错，不静默跳过。
 - Playwright 是**可选运行依赖**：缺依赖时只在这一步报可操作的错，不影响 nx-nx 其他命令。
-- 步骤形状参照 agent-browser 的 flow JSON（action + selector + value），插值参照 ruflo 的 `{{var}}`。
+- 步骤形状参照 agent-browser 的 flow JSON（action + selector + value）；YAML 步骤流写法参考
+  midscene（`tasks[].flow[]`）；插值参照 ruflo 的 `{{var}}`。
+  注意：Playwright 核心本身没有 YAML 流程格式（它的 YAML 是 playwright-cli 的快照文件）。
+- 面板看板：`src/web/frontend/page/browser/view.tsx`（左列表 / 中步骤看板 / 右原文）。

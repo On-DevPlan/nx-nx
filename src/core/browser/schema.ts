@@ -68,8 +68,37 @@ export type WorkflowNode = z.output<typeof workflowNodeSchema>;
 export type Workflow = z.output<typeof workflowSchema>;
 export type BrowserNodeConfig = z.output<typeof browserNodeConfigSchema>;
 
-/** 解析并校验一份 workflow JSON（未知字段会被 zod 剥掉，保持契约收紧）。 */
+/**
+ * 解析并校验一份 workflow。
+ *
+ * 两种形态（JSON / YAML 都走这里，产出同一份 Workflow 契约）：
+ *   1) 完整形态：{ version, name, vars, nodes: [...] }
+ *   2) 步骤简写：顶层给浏览器默认项 + steps（= 单个 browser 节点）；
+ *      省略 version 视为 1，节点 id 取顶层 id（默认 main）。
+ * 简写只是口感糖：归一后交给同一张 zod schema 校验，JSON/YAML 不会各长一套。
+ */
 export function parseWorkflow(input: unknown): Workflow {
+  const raw = input as Record<string, unknown> | null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && !('nodes' in raw) && 'steps' in raw) {
+    const config: Record<string, unknown> = { steps: raw.steps };
+    for (const key of ['session', 'headless', 'channel', 'timeout']) {
+      if (raw[key] !== undefined) config[key] = raw[key];
+    }
+    const normalized = {
+      version: raw.version ?? 1,
+      name: raw.name,
+      description: raw.description,
+      vars: raw.vars ?? {},
+      nodes: [
+        {
+          id: typeof raw.id === 'string' && raw.id ? raw.id : 'main',
+          type: 'browser',
+          config,
+        },
+      ],
+    };
+    return workflowSchema.parse(normalized);
+  }
   return workflowSchema.parse(input);
 }
 

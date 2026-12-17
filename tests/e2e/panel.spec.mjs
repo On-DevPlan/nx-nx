@@ -1,16 +1,17 @@
 // 面板 E2E：一轮真实浏览器点击。
 //
-// 覆盖的是「只有点一遍才知道坏了」的三件事：
-//   1. 左侧导航三个页面都能打开（懒加载没 404 / 没白屏）
+// 覆盖的是「只有点一遍才知道坏了」的四件事：
+//   1. 左侧导航四个页面都能打开（懒加载没 404 / 没白屏）
 //   2. 侧栏收起 / 完整展开 / 拖拽改宽（DOM 尺寸真的变了，不只是 class）
 //   3. 脚本页列表能打开一条脚本（编辑器不白屏）
+//   4. 浏览器页能渲染 YAML 步骤看板与原文
 import { expect, test } from '@playwright/test';
 
 test.describe.configure({ mode: 'serial' });
 
 const nav = (page) => page.locator('aside.side .side-nav');
 
-test('左侧导航：三个页面都能打开', async ({ page }) => {
+test('左侧导航：四个页面都能打开', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.side')).toBeVisible();
   await expect(nav(page).getByRole('button', { name: '新建项目', exact: true })).toBeVisible();
@@ -18,6 +19,7 @@ test('左侧导航：三个页面都能打开', async ({ page }) => {
   for (const [name, marker] of [
     ['模板', /模板/],
     ['脚本', /脚本/],
+    ['浏览器', /步骤看板|浏览器|工作流/],
     ['新建项目', /新建项目|模板/],
   ]) {
     await nav(page).getByRole('button', { name, exact: true }).click();
@@ -82,4 +84,16 @@ test('脚本页：列表能打开一条脚本（懒加载 + 编辑器不白屏�
   await page.goto('/');
   await nav(page).getByRole('button', { name: '脚本', exact: true }).click();
   await expect(page.locator('main.content')).toContainText(/脚本|共享面板/);
+});
+
+test('浏览器页：YAML 工作流看板渲染步骤卡片与原文', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '浏览器', exact: true }).click();
+  const main = page.locator('main.content');
+  await expect(main).toContainText('rivexport-convert');
+  // 内置流程 9 步：探针 + 条件登录 + 上传 + 点击转换
+  await expect(page.locator('.bw-step')).toHaveCount(9);
+  await expect(main).toContainText('打开 RivExport');
+  await expect(main).toContainText('{{needsLogin}} == 1');
+  await expect(page.locator('.bw-source')).toContainText('action: open');
 });

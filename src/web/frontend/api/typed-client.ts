@@ -9,7 +9,10 @@ import type { TypedClient } from '../../../runtime/types/client.js';
 import { api } from './client.js';
 
 export function makeTypedClient(getCommands: () => CommandEntry[] | undefined): TypedClient<typeof MODULES> {
-  const invoke = (id: string) => async (params: Record<string, unknown> = {}) => {
+  const invoke = (id: string) => async (
+    params: Record<string, unknown> = {},
+    opts: { timeoutMs?: number } = {},
+  ) => {
     const entry = getCommands()?.find((c) => c.id === id);
     if (!entry?.http) throw new Error('未知 action 或面板尚未完成启动: ' + id);
 
@@ -31,9 +34,9 @@ export function makeTypedClient(getCommands: () => CommandEntry[] | undefined): 
         if (v !== undefined) q.set(k, Array.isArray(v) ? v.join(',') : String(v));
       }
       const qs = q.toString();
-      return api(path + (qs ? '?' + qs : ''));
+      return api(path + (qs ? '?' + qs : ''), { timeoutMs: opts.timeoutMs });
     }
-    return api(path, { method, body: rest });
+    return api(path, { method, body: rest, timeoutMs: opts.timeoutMs });
   };
 
   return new Proxy({} as TypedClient<typeof MODULES>, {

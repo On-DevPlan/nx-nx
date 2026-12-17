@@ -654,3 +654,115 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .script-side .ant-tabs-content-holder { min-height: 0; overflow: auto; }
 .script-side .ant-tabs-content,
 .script-side .ant-tabs-tabpane { height: 100%; }
+
+/* ============================================================
+   6. 面板专属 —— 浏览器自动化看板（工作流 / 步骤流程 / 原文）
+   ============================================================ */
+
+.bw-grid {
+  display: grid;
+  grid-template-columns: minmax(200px, 250px) minmax(360px, 1fr) minmax(260px, 360px);
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .bw-grid { grid-template-columns: 1fr; }
+}
+.bw-list .ant-card-body { display: flex; flex-direction: column; padding: 0; }
+.bw-list .cli-hint { margin-top: 8px; padding: 0 12px 10px; }
+.bw-wf-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bw-format { font-size: 10px; line-height: 16px; padding: 0 4px; margin: 0; }
+.bw-wf-meta { font-size: 11px; margin-top: 2px; }
+.bw-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.bw-title-name { font-weight: 400; font-size: 12px; color: var(--mid); }
+
+.bw-loading { display: flex; align-items: center; gap: 8px; padding: 18px 4px; }
+
+.bw-board { display: flex; flex-direction: column; gap: 12px; }
+.bw-desc { font-size: 12px; line-height: 1.6; }
+.bw-vars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 8px 10px;
+  border: var(--border);
+  border-radius: 4px;
+  background: var(--soft);
+}
+.bw-var { margin: 0; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bw-node { border: var(--border); border-radius: 4px; padding: 10px; background: var(--paper); }
+.bw-node.is-skipped { opacity: 0.6; }
+.bw-node-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.bw-node-type { margin: 0; font-size: 11px; }
+.bw-node-id { font-weight: 600; }
+.bw-node-meta { font-size: 11px; margin-left: auto; }
+.bw-node-error { font-size: 12px; margin-top: 8px; }
+.bw-when { margin: 0; font-size: 11px; }
+
+.bw-steps { display: flex; flex-direction: column; }
+.bw-step { display: flex; gap: 10px; position: relative; padding-bottom: 10px; }
+.bw-step:last-child { padding-bottom: 0; }
+.bw-step-rail { display: flex; flex-direction: column; align-items: center; flex: 0 0 22px; position: relative; }
+.bw-step-rail::after {
+  content: '';
+  position: absolute;
+  top: 22px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--soft-2);
+}
+.bw-step:last-child .bw-step-rail::after { display: none; }
+.bw-step-no {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: var(--border);
+  background: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--mid);
+}
+.bw-step-body {
+  flex: 1;
+  min-width: 0;
+  border: var(--border);
+  border-left: 3px solid var(--soft-2);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+/* 动作分组用灰度左条区分层级（沿用「黑白灰为主」的视觉规范） */
+.bw-step.tone-navy .bw-step-body { border-left-color: var(--ink); }
+.bw-step.tone-blue .bw-step-body { border-left-color: #5a5f66; }
+.bw-step.tone-green .bw-step-body { border-left-color: #7f858c; }
+.bw-step.tone-amber .bw-step-body { border-left-color: #a3a8ad; }
+.bw-step.tone-violet .bw-step-body { border-left-color: #5a5f66; }
+.bw-step.tone-teal .bw-step-body { border-left-color: #5a5f66; }
+.bw-step.is-failed .bw-step-body { border-color: var(--bad); }
+.bw-step.is-dim { opacity: 0.6; }
+.bw-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bw-action { margin: 0; font-size: 11px; font-weight: 600; }
+.bw-step-hint { font-size: 11px; }
+.bw-step-label { font-size: 12px; font-weight: 600; }
+.bw-step-status { margin-left: auto; font-size: 11px; }
+.bw-kv-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.bw-kv { display: flex; gap: 8px; font-size: 11px; align-items: baseline; min-width: 0; }
+.bw-k { flex: 0 0 64px; color: var(--mid); }
+.bw-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bw-detail { font-size: 11px; margin-top: 6px; overflow-wrap: anywhere; }
+
+.bw-source {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--soft);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.55;
+  max-height: 72vh;
+  overflow: auto;
+  white-space: pre;
+}

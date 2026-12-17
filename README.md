@@ -60,6 +60,7 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx script run <脚本名\|路径> [--参数 值...] [--panel <面板>]` | 跑内置脚本或任意 `.mjs` 脚本（可先装载共享面板，变量堆随结果返回） |
 | `nx-nx js sandbox <名\|--code 片段> [--panel 面板] [--args a,b]` | 在沙箱（QuickJS 虚拟机）里跑短脚本：无 fs / 无网络，产出变量堆 |
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
+| `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排） |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
@@ -427,44 +428,70 @@ git 模块是 **CLI 优先**：改分支结构、重写历史这类动作不做�
 节点之间用 `{{var}}` 插值 + 共享变量袋传递值；Playwright 按需懒加载（可选依赖），
 不下载浏览器包，用本机 Chrome（`channel: chrome`）。
 
+流程用 **YAML** 表示最顺手（JSON 同样支持，两种文件走同一张 schema、同一个执行器）：
+`assets/browser/workflows/<name>.yaml`（或 `.yml` / `.json`），也可用 `--file` 跑任意文件。
+
 ```bash
-nx-nx browser list                                   # 列出内置 workflow
+nx-nx browser list                                   # 列出内置工作流（名字 / 格式 / 节点步数）
 nx-nx browser validate --name rivexport-convert      # 只校验结构，不打开浏览器
-nx-nx browser show --name rivexport-convert          # 查看 JSON 原文
+nx-nx browser show --name rivexport-convert          # 查看 YAML/JSON 原文
+nx-nx browser dry --name rivexport-convert           # 干跑预览：插值后的步骤，不启动浏览器
 nx-nx browser run --name rivexport-convert           # 执行（默认子操作）
-nx-nx browser run --file ./my-flow.json --set email=me@example.com
+nx-nx browser run --file ./my-flow.yaml --set email=me@example.com
 ```
 
-内置流程 `rivexport-convert` 打开 <https://rivexport.ltd/>，未登录时用邮箱登录，
+内置流程 `rivexport-convert`（YAML）打开 <https://rivexport.ltd/>，未登录时用邮箱登录，
 上传 `D:/tmp/export/sand-fill.rev` 并点击「转换」——只到点击，不等转换结果。
 登录态靠 `session` 指定的持久化用户目录保留（落在 `~/.nx-nx/browser/sessions/`）。
 
-workflow 结构（详见 `assets/browser/workflows/rivexport-convert.json`）：
+**面板「浏览器」页**是这份 YAML 的可视化看板：左侧工作流列表，中间「步骤看板」
+（节点 → 按序排列的步骤卡片：动作、说明、选择器/值、条件徽标、运行结果），右侧 YAML 原文；
+「运行」按钮直接跑当前流程并把成功/失败/跳过贴回对应步骤卡片。
 
-```jsonc
-{
-  "version": 1,
-  "name": "my-flow",
-  "vars": { "email": "me@example.com" },
-  "nodes": [
-    {
-      "id": "one", "type": "browser",
-      "config": {
-        "session": "my-session", "headless": true, "channel": "chrome", "timeout": 30000,
-        "steps": [
-          { "action": "open", "url": "https://example.com" },
-          { "action": "probe", "selector": "form.login-form input", "as": "needsLogin" },
-          { "action": "fill", "selector": "form.login-form input", "value": "{{email}}",
-            "when": "{{needsLogin}} == 1" },
-          { "action": "click", "selector": "form.login-form button[type=submit]",
-            "when": "{{needsLogin}} == 1" },
-          { "action": "upload", "selector": "input[type=file]", "files": ["./a.rev"] },
-          { "action": "click", "selector": "button:has-text('转换')" }
-        ]
-      }
-    }
-  ]
-}
+workflow YAML 结构（详见 `assets/browser/workflows/rivexport-convert.yaml`）：
+
+```yaml
+version: 1
+name: my-flow
+vars:
+  email: me@example.com
+nodes:
+  - id: one
+    type: browser
+    config:
+      session: my-session
+      headless: true
+      channel: chrome
+      timeout: 30000
+      steps:
+        - action: open
+          url: https://example.com
+        - action: probe
+          selector: 'form.login-form input'
+          as: needsLogin
+        - action: fill
+          selector: 'form.login-form input'
+          value: "{{email}}"
+          when: "{{needsLogin}} == 1"
+        - action: upload
+          selector: 'input[type=file]'
+          files: ["./a.rev"]
+        - action: click
+          selector: "button:has-text('转换')"
+```
+
+**YAML 书写注意**：以 `{{` 开头的标量会被 YAML 当成 flow mapping，所以模板变量和 `when`
+条件必须加引号（`url: "{{site}}"`、`when: "{{needsLogin}} == 1"`）；含引号/冒号的选择器
+用单引号或双引号包住。字段类型不符由 schema 直接报错，不做静默转换。
+
+也支持**步骤简写**（单个 browser 节点的糖）：顶层直接写 `steps` 与 `session` / `headless` /
+`channel` / `timeout`，省略 `version` 视为 1，节点 id 默认 `main`：
+
+```yaml
+name: quick
+steps:
+  - action: open
+    url: https://example.com
 ```
 
 步骤动作：`open` / `wait` / `fill` / `click` / `upload` / `select` / `text`（读文本入变量）/
@@ -472,5 +499,7 @@ workflow 结构（详见 `assets/browser/workflows/rivexport-convert.json`）：
 节点类型：`browser`（整段浏览器操作）/ `set`（把值写入变量袋）。
 `when` 支持 `{{var}}`（非空即执行）与 `{{var}} == value` / `!= value`。
 
-设计参考（本机已克隆）：agent-browser 的 flow 步骤序列化、stagehand 的 observe→act 结构、
-ruflo 的 `{{var}}` 插值与顺序执行循环。
+设计参考（本机已克隆）：YAML 步骤流的写法参考 midscene（`tasks[].flow[]`、单键步骤；
+Playwright 核心本身没有 YAML 流程格式，其 YAML 只是 playwright-cli 的无障碍快照）、
+agent-browser 的 flow 步骤序列化、stagehand 的 observe→act 结构、ruflo 的 `{{var}}`
+插值与顺序执行循环。

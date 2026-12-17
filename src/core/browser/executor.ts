@@ -111,6 +111,79 @@ export async function executeWorkflow(workflow: Workflow, opts: ExecOptions = {}
   return { ok: true, workflow: workflow.name, nodes: reports, vars };
 }
 
+export interface PreviewNode {
+  id: string;
+  type: string;
+  when?: string;
+  status: 'ok' | 'skipped';
+  /** browser 节点：已插值、尚未执行的步骤 */
+  steps?: BrowserStep[];
+  /** browser 节点的运行配置（插值后） */
+  browser?: { session?: string; headless: boolean; channel: string; timeout: number };
+  /** set 节点：将要写入变量袋的键值 */
+  set?: Record<string, string>;
+}
+
+export interface PreviewResult {
+  ok: true;
+  workflow: string;
+  vars: Record<string, string>;
+  nodes: PreviewNode[];
+}
+
+/**
+ * 干跑预览：不启动浏览器，只做与执行器同一套的 when 判定 + {{var}} 插值。
+ * 给 CLI `browser dry` 与面板「看板」用——把变量展开后的步骤摆出来核对。
+ */
+export function previewWorkflow(
+  workflow: Workflow,
+  opts: { set?: Record<string, string> } = {},
+): PreviewResult {
+  const vars: Record<string, string> = { ...workflow.vars, ...(opts.set ?? {}) };
+  const nodes: PreviewNode[] = [];
+
+  for (const node of workflow.nodes) {
+    const status: 'ok' | 'skipped' = evalWhen(node.when, vars) ? 'ok' : 'skipped';
+
+    if (node.type === 'browser') {
+      const raw = parseBrowserConfig(node.config);
+      nodes.push({
+        id: node.id,
+        type: node.type,
+        when: node.when,
+        status,
+        browser: {
+          session: raw.session ? interpolate(raw.session, vars) : undefined,
+          headless: raw.headless,
+          channel: raw.channel,
+          timeout: raw.timeout,
+        },
+        // 步骤值做插值（看板要看到实际会用的 url/selector/value）；
+        // 条件表达式保留原文，给人看「当 {{needsLogin}} == 1」比看结果清楚。
+        steps: interpolate(raw.steps, vars).map((s, i) =>
+          raw.steps[i]?.when !== undefined ? { ...s, when: raw.steps[i]!.when } : s,
+        ),
+      });
+      continue;
+    }
+
+    if (node.type === 'set') {
+      const set: Record<string, string> = {};
+      for (const [k, v] of Object.entries(node.config)) {
+        const val = interpolate(String(v), vars);
+        set[k] = val;
+        if (status === 'ok') vars[k] = val;
+      }
+      nodes.push({ id: node.id, type: node.type, when: node.when, status, set });
+      continue;
+    }
+
+    throw badInput(`未知节点类型: ${node.type}（id=${node.id}）`);
+  }
+
+  return { ok: true, workflow: workflow.name, vars, nodes };
+}
+
 function sessionPath(session: string, opts: ExecOptions): string {
   // session 是相对名时落在数据目录的 browser/sessions/<name> 下，绝不散落到 cwd。
   if (isAbsolute(session)) return session;

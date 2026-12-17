@@ -8,6 +8,7 @@
 //   browser list
 //   browser show   [--name x | --file p]
 //   browser validate [--name x | --file p]
+//   browser dry    [--name x | --file p] [--set k=v ...]
 //   browser run    [--name x | --file p] [--set k=v ...]
 import { defineAction } from '../../../runtime/types/action.js';
 import * as service from '../service.js';
@@ -16,11 +17,17 @@ export default defineAction({
   id: 'browser.run',
   cli: ['browser'],
   http: ['POST', '/api/browser'],
-  summary: '浏览器自动化：list / show / validate / run（节点串联编排）',
-  args: [{ name: 'op', desc: '子操作：list | show | validate | run（缺省 run）', required: false }],
+  summary: '浏览器自动化：list / show / validate / dry / run（YAML/JSON 节点串联编排）',
+  args: [
+    {
+      name: 'op',
+      desc: '子操作：list | show | validate | dry | run（缺省 run）',
+      required: false,
+    },
+  ],
   flags: {
     name: { type: 'string', hint: '内置 workflow 名（browser list 查看）' },
-    file: { type: 'string', hint: '任意 workflow JSON 路径（优先于 --name）' },
+    file: { type: 'string', hint: '任意 workflow 文件路径（.yaml/.yml/.json，优先于 --name）' },
     set: {
       type: 'array',
       hint: '覆盖流程变量，可重复或逗号分隔：--set email=a@b.com',
