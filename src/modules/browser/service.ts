@@ -13,11 +13,25 @@ import {
   type WorkflowFormat,
 } from '../../core/browser/workflows.js';
 import { parseBrowserConfig, type BrowserStep, type Workflow } from '../../core/browser/schema.js';
+import {
+  BROWSER_HEADLESS_ENV,
+  modeLabel,
+  resolveBrowserMode,
+  type ModeSource,
+} from '../../core/browser/mode.js';
 
 interface Ref {
   name?: string;
   file?: string;
   set?: string[];
+  /** 显式模式覆盖（--headed / --headless / 面板选择）；undefined = 交给 env / 流程。 */
+  headless?: boolean;
+}
+
+export interface ModeInfo {
+  headless: boolean;
+  source: ModeSource;
+  envVar: string;
 }
 
 export interface WorkflowSummary {
@@ -31,7 +45,13 @@ export interface WorkflowSummary {
 }
 
 export type DispatchResult =
-  | { op: 'list'; ok: true; items: WorkflowSummary[] }
+  | {
+      op: 'list';
+      ok: true;
+      items: WorkflowSummary[];
+      /** 服务端默认模式（env 决定；面板拿它来标「跟随默认」跟的是什么）。 */
+      defaultMode: ModeInfo;
+    }
   | {
       op: 'show';
       ok: true;
@@ -88,8 +108,16 @@ function summarize(item: { name: string; path: string; format: WorkflowFormat })
 
 export async function dispatch(op: string | undefined, ref: Ref): Promise<DispatchResult> {
   switch (op ?? 'run') {
-    case 'list':
-      return { op: 'list', ok: true, items: listWorkflows().map(summarize) };
+    case 'list': {
+      // 只解析 env / 内置默认：这是「没显式选时服务端会怎么跑」，不含具体流程的选择。
+      const mode = resolveBrowserMode();
+      return {
+        op: 'list',
+        ok: true,
+        items: listWorkflows().map(summarize),
+        defaultMode: { headless: mode.headless, source: mode.source, envVar: BROWSER_HEADLESS_ENV },
+      };
+    }
     case 'show': {
       const { workflow, path, format, text } = loadWorkflow(ref);
       return { op: 'show', ok: true, name: workflow.name, path, format, text, workflow };
@@ -121,12 +149,15 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
       return {
         op: 'dry',
         format,
-        ...previewWorkflow(workflow, { set: parseSet(ref.set) }),
+        ...previewWorkflow(workflow, { set: parseSet(ref.set), headless: ref.headless }),
       };
     }
     case 'run': {
       const { workflow } = loadWorkflow(ref);
-      return { op: 'run', ...(await executeWorkflow(workflow, { set: parseSet(ref.set) })) };
+      return {
+        op: 'run',
+        ...(await executeWorkflow(workflow, { set: parseSet(ref.set), headless: ref.headless })),
+      };
     }
     default:
       throw badInput(`未知 browser 子操作: ${op}（可用：list | show | validate | dry | run）`);
@@ -151,14 +182,18 @@ function stepSummary(s: BrowserStep): string {
 export function render(r: DispatchResult): string {
   switch (r.op) {
     case 'list': {
-      if (!r.items.length) return '（暂无内置 workflow）';
-      return r.items
-        .map((w) => {
+      const modeLine =
+        `默认模式: ${modeLabel(r.defaultMode.headless)}` +
+        (r.defaultMode.source === 'env' ? `  （来自 ${r.defaultMode.envVar}）` : '  （未设置 env，内置默认）');
+      if (!r.items.length) return `（暂无内置 workflow）\n${modeLine}`;
+      return [
+        ...r.items.map((w) => {
           const head = `  ${w.name.padEnd(24)} [${w.format}] ${w.nodeCount} 节点 / ${w.stepCount} 步`;
           if (w.error) return `${head}  ✘ ${w.error}`;
           return w.description ? `${head}  — ${w.description}` : head;
-        })
-        .join('\n');
+        }),
+        modeLine,
+      ].join('\n');
     }
     case 'show':
       return r.text;
@@ -170,7 +205,8 @@ export function render(r: DispatchResult): string {
       const lines = [`✔ 预览 ${r.workflow}${r.format ? `（${r.format}）` : ''}:`];
       for (const n of r.nodes) {
         const mark = n.status === 'ok' ? '✔' : '—';
-        lines.push(`  ${mark} ${n.id} (${n.type})${n.when ? `  当 ${n.when}` : ''}`);
+        const mode = n.browser ? `  · ${modeLabel(n.browser.headless)}（${n.browser.modeSource}）` : '';
+        lines.push(`  ${mark} ${n.id} (${n.type})${n.when ? `  当 ${n.when}` : ''}${mode}`);
         if (n.set) {
           for (const [k, v] of Object.entries(n.set)) lines.push(`      ${k} = ${v}`);
         }
@@ -188,7 +224,8 @@ export function render(r: DispatchResult): string {
       const lines = [`${r.ok ? '✔' : '✘'} 工作流 ${r.workflow}:`];
       for (const n of r.nodes) {
         const mark = n.status === 'ok' ? '✔' : n.status === 'skipped' ? '—' : '✘';
-        lines.push(`  ${mark} ${n.id} (${n.type})`);
+        const mode = n.browser ? `  · ${modeLabel(n.browser.headless)}（${n.browser.modeSource}）` : '';
+        lines.push(`  ${mark} ${n.id} (${n.type})${mode}`);
         for (const s of n.browser?.steps ?? []) {
           lines.push(
             `      ${s.ok ? '✔' : '✘'} ${s.label ?? s.action}${s.detail ? ` — ${s.detail}` : ''}`,

@@ -97,3 +97,28 @@ test('浏览器页：YAML 工作流看板渲染步骤卡片与原文', async ({ 
   await expect(main).toContainText('{{needsLogin}} == 1');
   await expect(page.locator('.bw-source')).toContainText('action: open');
 });
+
+test('浏览器页：有头/无头开关生效并在刷新后保留', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '浏览器', exact: true }).click();
+  const bar = page.locator('.bw-run-bar');
+  await expect(bar.getByText('跟随默认', { exact: true })).toBeVisible();
+
+  // 默认（无 env）= 跟随流程 → 无头
+  await expect(page.locator('.bw-node-meta')).toContainText('无头');
+
+  await bar.getByText('有头', { exact: true }).click();
+  await expect(page.locator('.bw-node-meta')).toContainText('有头（本次选择）');
+
+  // UI 选择持久化：刷新后面板仍是「有头」且看板仍是本次选择
+  await page.reload();
+  await expect(page.locator('.bw-run-bar')).toBeVisible();
+  await expect(
+    page.locator('.bw-run-bar .ant-segmented-item-selected'),
+  ).toContainText('有头');
+  await expect(page.locator('.bw-node-meta')).toContainText('有头（本次选择）');
+
+  // 切回跟随默认，避免污染后续用例
+  await page.locator('.bw-run-bar').getByText('跟随默认', { exact: true }).click();
+  await expect(page.locator('.bw-node-meta')).toContainText('无头');
+});

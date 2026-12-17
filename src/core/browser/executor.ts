@@ -14,6 +14,7 @@ import {
   type Workflow,
 } from './schema.js';
 import { runBrowserSteps, type RunBrowserResult } from './driver.js';
+import { resolveBrowserMode, type ModeSource } from './mode.js';
 
 export interface NodeReport {
   id: string;
@@ -33,7 +34,13 @@ export interface ExecutionResult {
 
 export type BrowserDriver = (
   steps: BrowserStep[],
-  opts: { sessionDir?: string; headless: boolean; channel: string; timeout: number },
+  opts: {
+    sessionDir?: string;
+    headless: boolean;
+    modeSource?: ModeSource;
+    channel: string;
+    timeout: number;
+  },
 ) => Promise<RunBrowserResult>;
 
 export interface ExecOptions {
@@ -41,6 +48,11 @@ export interface ExecOptions {
   set?: Record<string, string>;
   /** 覆盖 browser 节点的持久化会话目录（相对路径可按调用方约定解析）。 */
   sessionDir?: string;
+  /**
+   * 这次运行显式指定的模式（CLI --headed/--headless、面板选择）。
+   * 不传则依次看环境变量 NX_NX_BROWSER_HEADLESS、流程节点 config.headless。
+   */
+  headless?: boolean;
   /** 测试注入：缺省用真实 Playwright 驱动。 */
   driver?: BrowserDriver;
   /** 运行在哪个数据目录下（用于默认会话目录）。 */
@@ -76,9 +88,11 @@ export async function executeWorkflow(workflow: Workflow, opts: ExecOptions = {}
       const sessionDir = raw.session
         ? sessionPath(raw.session, opts)
         : opts.sessionDir;
+      const mode = resolveBrowserMode({ override: opts.headless, workflow: raw.headless });
       const result = await driver(steps, {
         sessionDir,
-        headless: raw.headless,
+        headless: mode.headless,
+        modeSource: mode.source,
         channel: raw.channel,
         timeout: raw.timeout,
       });
@@ -118,8 +132,14 @@ export interface PreviewNode {
   status: 'ok' | 'skipped';
   /** browser 节点：已插值、尚未执行的步骤 */
   steps?: BrowserStep[];
-  /** browser 节点的运行配置（插值后） */
-  browser?: { session?: string; headless: boolean; channel: string; timeout: number };
+  /** browser 节点的运行配置（插值后）；headless 是**解析后**的最终值 */
+  browser?: {
+    session?: string;
+    headless: boolean;
+    modeSource: ModeSource;
+    channel: string;
+    timeout: number;
+  };
   /** set 节点：将要写入变量袋的键值 */
   set?: Record<string, string>;
 }
@@ -137,7 +157,7 @@ export interface PreviewResult {
  */
 export function previewWorkflow(
   workflow: Workflow,
-  opts: { set?: Record<string, string> } = {},
+  opts: { set?: Record<string, string>; headless?: boolean } = {},
 ): PreviewResult {
   const vars: Record<string, string> = { ...workflow.vars, ...(opts.set ?? {}) };
   const nodes: PreviewNode[] = [];
@@ -147,6 +167,7 @@ export function previewWorkflow(
 
     if (node.type === 'browser') {
       const raw = parseBrowserConfig(node.config);
+      const mode = resolveBrowserMode({ override: opts.headless, workflow: raw.headless });
       nodes.push({
         id: node.id,
         type: node.type,
@@ -154,7 +175,8 @@ export function previewWorkflow(
         status,
         browser: {
           session: raw.session ? interpolate(raw.session, vars) : undefined,
-          headless: raw.headless,
+          headless: mode.headless,
+          modeSource: mode.source,
           channel: raw.channel,
           timeout: raw.timeout,
         },

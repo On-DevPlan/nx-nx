@@ -39,13 +39,23 @@ interface UiState {
   sideWidth: number;
   /** 侧栏是否展开（false = 图标轨道，只留 SVG 与 tooltip） */
   sideOpen: boolean;
+  /**
+   * 浏览器页的运行模式：auto = 跟随服务端（env / 流程），其余为本次显式覆盖。
+   * 这是「用户的选择」，按 UI 持久化硬标准落 localStorage。
+   */
+  browserMode: 'auto' | 'headless' | 'headed';
 }
 
 const MIN_SIDE = 168;
 const MAX_SIDE = 360;
 const DEFAULT_SIDE = 232;
 
-const DEFAULT_UI: UiState = { view: 'create', sideWidth: DEFAULT_SIDE, sideOpen: true };
+const DEFAULT_UI: UiState = {
+  view: 'create',
+  sideWidth: DEFAULT_SIDE,
+  sideOpen: true,
+  browserMode: 'auto',
+};
 
 interface ShellStore {
   boot: BootData | null;

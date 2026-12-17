@@ -60,7 +60,7 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx script run <脚本名\|路径> [--参数 值...] [--panel <面板>]` | 跑内置脚本或任意 `.mjs` 脚本（可先装载共享面板，变量堆随结果返回） |
 | `nx-nx js sandbox <名\|--code 片段> [--panel 面板] [--args a,b]` | 在沙箱（QuickJS 虚拟机）里跑短脚本：无 fs / 无网络，产出变量堆 |
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
-| `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排） |
+| `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排，可切有头/无头） |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。
 
@@ -438,7 +438,19 @@ nx-nx browser show --name rivexport-convert          # 查看 YAML/JSON 原文
 nx-nx browser dry --name rivexport-convert           # 干跑预览：插值后的步骤，不启动浏览器
 nx-nx browser run --name rivexport-convert           # 执行（默认子操作）
 nx-nx browser run --file ./my-flow.yaml --set email=me@example.com
+nx-nx browser run --name rivexport-convert --headed  # 有头：弹出窗口，看得见每一步
 ```
+
+**有头 / 无头模式**（三处可设，优先级从高到低）：
+
+| 位置 | 写法 | 作用范围 |
+| --- | --- | --- |
+| 单次命令 | `browser run --headed` / `--headless` | 这一次运行（`dry` 也认，预演即显示最终模式） |
+| 启动面板 | `nx-nx serve --headed` / `--headless` | 本面板进程内的默认模式 |
+| 环境变量 | `NX_NX_BROWSER_HEADLESS=1`（无头）/ `=0`（有头） | 当前终端 / CI 里的全部运行 |
+
+流程 YAML 里的 `config.headless` 是**作者给该流程的默认值**，上面三者没写时才生效；
+最终使用哪个模式会写进报告（`无头（override）`、`有头（env）` 这种），面板步骤看板同样标出来。
 
 内置流程 `rivexport-convert`（YAML）打开 <https://rivexport.ltd/>，未登录时用邮箱登录，
 上传 `D:/tmp/export/sand-fill.rev` 并点击「转换」——只到点击，不等转换结果。
@@ -447,6 +459,8 @@ nx-nx browser run --file ./my-flow.yaml --set email=me@example.com
 **面板「浏览器」页**是这份 YAML 的可视化看板：左侧工作流列表，中间「步骤看板」
 （节点 → 按序排列的步骤卡片：动作、说明、选择器/值、条件徽标、运行结果），右侧 YAML 原文；
 「运行」按钮直接跑当前流程并把成功/失败/跳过贴回对应步骤卡片。
+运行按钮左侧有**模式开关**「跟随默认 / 无头 / 有头」：只影响本面板里的运行，
+选择落在 localStorage（刷新不丢），「跟随默认」会显示服务端当前用的是有头还是无头。
 
 workflow YAML 结构（详见 `assets/browser/workflows/rivexport-convert.yaml`）：
 

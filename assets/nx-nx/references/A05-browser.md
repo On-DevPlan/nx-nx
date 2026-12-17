@@ -14,6 +14,9 @@
 | 干跑预览：插值后的步骤 | `nx-nx browser dry --name <名>` |
 | 跑流程 | `nx-nx browser run --name <名>` 或 `--file <路径>` |
 | 覆盖流程里的变量 | `nx-nx browser run --name <名> --set email=me@example.com` |
+| 弹出窗口看每一步 | `nx-nx browser run --name <名> --headed` |
+| 强制不弹窗口 | `nx-nx browser run --name <名> --headless` |
+| 启动面板时定默认模式 | `nx-nx serve --headed` / `nx-nx serve --headless` |
 
 `browser` 只有一条命令，`op` 是可选位置参数：`list` / `show` / `validate` / `dry` / `run`（缺省 `run`）。
 面板「浏览器」页 = 同一份数据的可视化看板（步骤卡片 + 原文 + 运行结果）。
@@ -44,6 +47,26 @@
 
 选择器用 CSS；`button:has-text('转换')` 这类 Playwright 文本选择器也支持。
 所有字符串字段都做 `{{var}}` 插值。
+
+## 2.5 有头 / 无头模式
+
+三处可设，优先级从高到低：
+
+1. **单次命令**：`browser run --headed`（有头，弹出窗口）/ `--headless`（无头）。
+   `browser dry` 也认这两个开关——预演就显示最终会用的模式。两者同时给直接报
+   `INVALID_INPUT`。
+2. **启动面板**：`nx-nx serve --headed` / `--headless`，写进本进程的
+   `NX_NX_BROWSER_HEADLESS`，成为面板与所有 CLI 运行的默认值。
+   启动横幅里的 `浏览器:` 一行会说明当前默认与来源。
+3. **环境变量**：`NX_NX_BROWSER_HEADLESS=1` 无头 / `=0` 有头；值写错（如 `hl`）
+   按「未设置」处理，不会被静默当成有头或无头。
+
+流程节点里的 `headless` 是作者给该流程的默认值，上面三层都没给时才生效。
+解析结果带 `modeSource`（`override` / `env` / `workflow` / `default`），
+CLI 报告与面板看板都会标出来，例如 `无头（headless）（override）`。
+
+面板「浏览器」页运行按钮左侧是「跟随默认 / 无头 / 有头」开关：只影响本面板的运行，
+选择持久化在 localStorage；「跟随默认」的 tooltip 会显示服务端当前模式与来源。
 
 ## 3. 内置案例：rivexport-convert（YAML）
 
@@ -130,6 +153,8 @@ nx-nx browser run --file ./my-flow.yaml
 - 扁平节点序列而非 DAG：够用且序列化/回放简单；复杂分支用 `when` + `probe`。
 - YAML 只是同一份 Workflow 契约的第二种序列化（解析后走同一张 zod schema + 同一个执行器），
   不会和 JSON 分叉。JSON / YAML 文件同名冲突会直接报错，不静默跳过。
+- 模式优先级写死在 `src/core/browser/mode.ts` 一处（override > env > workflow > default）：
+  否则「启动时设了有头、流程里写着头无」这类组合早晚出现两种解释。
 - Playwright 是**可选运行依赖**：缺依赖时只在这一步报可操作的错，不影响 nx-nx 其他命令。
 - 步骤形状参照 agent-browser 的 flow JSON（action + selector + value）；YAML 步骤流写法参考
   midscene（`tasks[].flow[]`）；插值参照 ruflo 的 `{{var}}`。

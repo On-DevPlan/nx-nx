@@ -57,8 +57,17 @@ const BUILTINS: AnyCommand[] = [
     flags: {
       port: { type: 'number', default: DEFAULT_PORT, hint: '监听端口' },
       'no-open': { type: 'boolean', hint: '不开浏览器（NX_SERVE_NO_OPEN=1 全局生效）' },
+      headed: {
+        type: 'boolean',
+        hint: '浏览器自动化默认有头模式（弹窗可见）；等价 NX_NX_BROWSER_HEADLESS=0',
+      },
+      headless: {
+        type: 'boolean',
+        hint: '浏览器自动化默认无头模式；等价 NX_NX_BROWSER_HEADLESS=1',
+      },
     },
-    run: (ctx) => cmdServe(ctx as { port?: number; 'no-open'?: boolean }),
+    run: (ctx) =>
+      cmdServe(ctx as { port?: number; 'no-open'?: boolean; headed?: boolean; headless?: boolean }),
   },
   {
     id: 'help',
@@ -213,10 +222,29 @@ function fail(err: unknown, json: boolean): void {
   process.exitCode = exitCodeOf(p.code);
 }
 
-async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<void> {
+async function cmdServe(ctx: {
+  port?: number;
+  'no-open'?: boolean;
+  headed?: boolean;
+  headless?: boolean;
+}): Promise<void> {
   const { startServer } = await import('./server.js');
   const { openBrowser } = await import('../core/open.js');
   const { autoOpenEnabled, resolvePortConflict, describeOccupant } = await import('../core/serve-port.js');
+  const { BROWSER_HEADLESS_ENV, modeLabel, resolveBrowserMode } = await import(
+    '../core/browser/mode.js'
+  );
+  if (ctx.headed && ctx.headless) throw badInput('--headed 与 --headless 只能二选一');
+
+  // 启动时设置的是**本面板进程内浏览器自动化的默认模式**：写进环境变量后，
+  // 每次 browser run / 面板运行都会先看到它（优先级仍低于命令行/面板上的显式选择）。
+  if (ctx.headed || ctx.headless) {
+    process.env[BROWSER_HEADLESS_ENV] = ctx.headed ? '0' : '1';
+  }
+  const mode = resolveBrowserMode();
+  const browserDefault =
+    modeLabel(mode.headless) + (mode.source === 'env' ? `（${BROWSER_HEADLESS_ENV}）` : '（内置默认）');
+
   const host = '127.0.0.1';
   const desiredPort = ctx.port || DEFAULT_PORT;
   // --no-open 与 NX_SERVE_NO_OPEN 都看这里：后者是所有 nx-xx 项目共享的开关
@@ -236,6 +264,9 @@ async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<vo
       const addr = `http://${host}:${desiredPort}`;
       console.log(APP_NAME + ' 已在运行：' + addr);
       console.log('直接打开浏览器（不重复启动）；如需重启请先停掉旧实例');
+      if (ctx.headed || ctx.headless) {
+        console.log('注意: --headed/--headless 只对本次新启动的实例生效；已在运行的实例仍用它自己的模式');
+      }
       if (canOpen) openBrowser(addr);
       return;
     }
@@ -254,6 +285,7 @@ async function cmdServe(ctx: { port?: number; 'no-open'?: boolean }): Promise<vo
   console.log(APP_NAME + ' · ' + APP_TITLE + ' v' + VERSION);
   console.log(`面板:   ${addr}`);
   console.log(`存储:   ${storePathFromEnv()}`);
+  console.log(`浏览器: ${browserDefault}`);
   console.log('CLI:    ' + APP_NAME + ' help（每个按钮都有对应命令，agent 可加 --json）');
   console.log('按 Ctrl+C 停止');
 

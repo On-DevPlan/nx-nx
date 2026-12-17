@@ -44,6 +44,7 @@ nx-nx js sandbox --code 'set("sum", [1,2,3].reduce((a,b)=>a+b,0))'
 # 浏览器自动化（细节见 A05）：整段操作作为一个编排节点
 nx-nx browser list
 nx-nx browser run --name rivexport-convert   # 打开站点 →（未登录则登录）→ 上传 → 点转换
+nx-nx browser run --name rivexport-convert --headed   # 有头模式：弹出窗口；--headless 反之
 ```
 
 所有命令都可加 `--json` 拿机器可读输出；`--store` 覆盖本次存储路径。

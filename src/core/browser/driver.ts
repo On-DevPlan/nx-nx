@@ -7,11 +7,14 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { external } from '../errors/index.js';
+import type { ModeSource } from './mode.js';
 import type { BrowserStep } from './schema.js';
 
 export interface DriverOptions {
   sessionDir?: string;
   headless: boolean;
+  /** headless 来自哪一层（override / env / workflow / default），随结果回传。 */
+  modeSource?: ModeSource;
   channel: string;
   timeout: number;
 }
@@ -28,6 +31,9 @@ export interface RunBrowserResult {
   ok: boolean;
   steps: StepReport[];
   sessionDir?: string;
+  /** 实际使用的模式：面板据此显示「这次是开着窗口跑的」而不是靠猜。 */
+  headless: boolean;
+  modeSource?: ModeSource;
   vars: Record<string, string>;
   error?: string;
 }
@@ -98,6 +104,7 @@ export async function runBrowserSteps(
   const tempSession = sessionDir ? undefined : mkdtempSync(join(tmpdir(), 'nx-nx-browser-'));
   const profileDir = sessionDir ?? tempSession ?? '';
 
+  const meta = { headless: opts.headless, modeSource: opts.modeSource };
   const context = await pw.chromium.launchPersistentContext(profileDir, {
     channel: opts.channel,
     headless: opts.headless,
@@ -141,10 +148,10 @@ export async function runBrowserSteps(
           detail: message,
           durationMs: Date.now() - started,
         });
-        return { ok: false, steps: reports, sessionDir, vars, error: message };
+        return { ok: false, steps: reports, sessionDir, ...meta, vars, error: message };
       }
     }
-    return { ok: true, steps: reports, sessionDir, vars };
+    return { ok: true, steps: reports, sessionDir, ...meta, vars };
   } finally {
     await context.close();
     if (tempSession) rmSync(tempSession, { recursive: true, force: true });

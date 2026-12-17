@@ -329,3 +329,185 @@ test('when 不满足的节点被跳过，不调用 driver', async () => {
   assert.equal(called, false);
   assert.equal(result.nodes[0].status, 'skipped');
 });
+
+// ---- 有头 / 无头模式：优先级、预演、执行器传参、CLI 开关 ----
+const { parseModeValue, resolveBrowserMode, envHeadless, BROWSER_HEADLESS_ENV } = await import(
+  new URL('../../src/core/browser/mode.ts', import.meta.url).href
+);
+
+test('模式值解析：布尔/0|1/headless|headed 都认，拼错返回 undefined', () => {
+  assert.equal(parseModeValue(true), true);
+  assert.equal(parseModeValue(0), false);
+  assert.equal(parseModeValue('1'), true);
+  assert.equal(parseModeValue('0'), false);
+  assert.equal(parseModeValue('headless'), true);
+  assert.equal(parseModeValue('HEADED'), false);
+  assert.equal(parseModeValue('无头'), true);
+  assert.equal(parseModeValue('有界面'), false);
+  assert.equal(parseModeValue('hl'), undefined);
+  assert.equal(parseModeValue(undefined), undefined);
+  assert.equal(envHeadless({ [BROWSER_HEADLESS_ENV]: '0' }), false);
+  assert.equal(envHeadless({}), undefined);
+});
+
+test('优先级：显式 override > env > 流程 config > 内置默认', () => {
+  const env = (v) => ({ [BROWSER_HEADLESS_ENV]: v });
+  // override 压过一切
+  assert.deepEqual(resolveBrowserMode({ override: false, workflow: true, env: env('1') }), {
+    headless: false,
+    source: 'override',
+    envVar: BROWSER_HEADLESS_ENV,
+  });
+  // env 压过流程
+  assert.equal(resolveBrowserMode({ workflow: false, env: env('1') }).headless, true);
+  assert.equal(resolveBrowserMode({ workflow: false, env: env('1') }).source, 'env');
+  // 没有 env 时流程说了算
+  assert.equal(resolveBrowserMode({ workflow: false, env: {} }).headless, false);
+  assert.equal(resolveBrowserMode({ workflow: false, env: {} }).source, 'workflow');
+  // 什么都没有 → 无头
+  assert.deepEqual(resolveBrowserMode({ env: {} }), {
+    headless: true,
+    source: 'default',
+    envVar: BROWSER_HEADLESS_ENV,
+  });
+});
+
+test('previewWorkflow：headless 覆盖后看板显示最终模式与来源', () => {
+  const wf = parseWorkflow({
+    version: 1,
+    name: 'mode-prev',
+    nodes: [{ id: 'n', type: 'browser', config: { steps: [{ action: 'open', url: 'https://x' }] } }],
+  });
+  const auto = previewWorkflow(wf);
+  assert.equal(auto.nodes[0].browser.headless, true);
+  assert.equal(auto.nodes[0].browser.modeSource, 'workflow');
+  const headed = previewWorkflow(wf, { headless: false });
+  assert.equal(headed.nodes[0].browser.headless, false);
+  assert.equal(headed.nodes[0].browser.modeSource, 'override');
+});
+
+test('执行器把解析后的 headless 与来源交给 driver（不是原始 config）', async () => {
+  const wf = parseWorkflow({
+    version: 1,
+    name: 'mode-run',
+    nodes: [
+      {
+        id: 'n',
+        type: 'browser',
+        config: { headless: true, steps: [{ action: 'open', url: 'https://x' }] },
+      },
+    ],
+  });
+  const calls = [];
+  const fake = async (steps, opts) => {
+    calls.push(opts);
+    return { ok: true, steps: [], vars: {}, headless: opts.headless, modeSource: opts.modeSource };
+  };
+  const headed = await executeWorkflow(wf, { driver: fake, homeDir: ROOT, headless: false });
+  assert.equal(headed.ok, true);
+  assert.equal(calls[0].headless, false);
+  assert.equal(calls[0].modeSource, 'override');
+  assert.equal(headed.nodes[0].browser.headless, false);
+
+  const prev = process.env[BROWSER_HEADLESS_ENV];
+  process.env[BROWSER_HEADLESS_ENV] = '0';
+  try {
+    await executeWorkflow(wf, { driver: fake, homeDir: ROOT });
+    assert.equal(calls[1].headless, false);
+    assert.equal(calls[1].modeSource, 'env');
+  } finally {
+    if (prev === undefined) delete process.env[BROWSER_HEADLESS_ENV];
+    else process.env[BROWSER_HEADLESS_ENV] = prev;
+  }
+});
+
+test('service list 带服务端默认模式（env 生效时标 env 来源）', async () => {
+  const prev = process.env[BROWSER_HEADLESS_ENV];
+  try {
+    delete process.env[BROWSER_HEADLESS_ENV];
+    const auto = await dispatch('list', {});
+    assert.equal(auto.defaultMode.headless, true);
+    assert.equal(auto.defaultMode.source, 'default');
+    assert.equal(auto.defaultMode.envVar, BROWSER_HEADLESS_ENV);
+    assert.match(render(auto), /默认模式: 无头/);
+
+    process.env[BROWSER_HEADLESS_ENV] = '0';
+    const headed = await dispatch('list', {});
+    assert.equal(headed.defaultMode.headless, false);
+    assert.equal(headed.defaultMode.source, 'env');
+    assert.match(render(headed), /有头/);
+  } finally {
+    if (prev === undefined) delete process.env[BROWSER_HEADLESS_ENV];
+    else process.env[BROWSER_HEADLESS_ENV] = prev;
+  }
+});
+
+// 真进程：启动开关与运行开关在 CLI 表面上真的接上了
+const { execFile } = await import('node:child_process');
+const { promisify } = await import('node:util');
+const exec = promisify(execFile);
+const CLI = join(ROOT, 'src', 'runtime', 'cli.ts');
+
+async function cli(args, env = {}) {
+  const { stdout } = await exec(
+    process.execPath,
+    ['--import', 'tsx', CLI, ...args],
+    { cwd: ROOT, env: { ...process.env, ...env } },
+  );
+  return stdout;
+}
+
+test('CLI: browser dry --headed 让预演显示有头，来源 override', async () => {
+  const out = await cli(['browser', 'dry', '--name', 'rivexport-convert', '--headed', '--json']);
+  const data = JSON.parse(out);
+  assert.equal(data.op, 'dry');
+  assert.equal(data.nodes[0].browser.headless, false);
+  assert.equal(data.nodes[0].browser.modeSource, 'override');
+
+  const text = await cli(['browser', 'dry', '--name', 'rivexport-convert', '--headed']);
+  assert.match(text, /有头（有界面）（override）/);
+});
+
+test('CLI: NX_NX_BROWSER_HEADLESS=0 让 dry 默认有头，--headless 可压回无头', async () => {
+  const env = { [BROWSER_HEADLESS_ENV]: '0' };
+  const byEnv = JSON.parse(await cli(['browser', 'dry', '--name', 'rivexport-convert', '--json'], env));
+  assert.equal(byEnv.nodes[0].browser.headless, false);
+  assert.equal(byEnv.nodes[0].browser.modeSource, 'env');
+
+  const forced = JSON.parse(
+    await cli(['browser', 'dry', '--name', 'rivexport-convert', '--headless', '--json'], env),
+  );
+  assert.equal(forced.nodes[0].browser.headless, true);
+  assert.equal(forced.nodes[0].browser.modeSource, 'override');
+});
+
+test('CLI: --headed 与 --headless 同时给 → INVALID_INPUT，不开浏览器', async () => {
+  await assert.rejects(
+    exec(
+      process.execPath,
+      ['--import', 'tsx', CLI, 'browser', 'run', '--name', 'rivexport-convert', '--headed', '--headless', '--json'],
+      { cwd: ROOT },
+    ),
+    (err) => {
+      const payload = JSON.parse(err.stdout);
+      assert.equal(payload.code, 'INVALID_INPUT');
+      assert.match(payload.error, /二选一/);
+      return true;
+    },
+  );
+});
+
+test('CLI: serve --help 里有有头/无头启动开关', async () => {
+  const out = await cli(['help', 'serve']);
+  assert.match(out, /--headed/);
+  assert.match(out, /--headless/);
+  assert.match(out, /NX_NX_BROWSER_HEADLESS/);
+});
+
+test('CLI: 显式 --headed=false 等价于「不要有头」→ 无头（false 不是「没给」）', async () => {
+  const data = JSON.parse(
+    await cli(['browser', 'dry', '--name', 'rivexport-convert', '--headed=false', '--json']),
+  );
+  assert.equal(data.nodes[0].browser.headless, true);
+  assert.equal(data.nodes[0].browser.modeSource, 'override');
+});
