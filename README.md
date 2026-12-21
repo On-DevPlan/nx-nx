@@ -60,7 +60,8 @@ cd .tool/js-controller && node scripts/init.js && node main.js --list && node ma
 | `nx-nx script run <脚本名\|路径> [--参数 值...] [--panel <面板>]` | 跑内置脚本或任意 `.mjs` 脚本（可先装载共享面板，变量堆随结果返回） |
 | `nx-nx js sandbox <名\|--code 片段> [--panel 面板] [--args a,b]` | 在沙箱（QuickJS 虚拟机）里跑短脚本：无 fs / 无网络，产出变量堆 |
 | `nx-nx js runs [--limit N]` | 最近的短脚本运行台账 |
-| `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run（YAML 步骤流程编排，可切有头/无头） |
+| `nx-nx browser [op] [--name <名>\|--file <路径>] [--set k=v] [--headed\|--headless]` | 浏览器自动化：list / show / validate / dry / run / login / comments（YAML 步骤流程编排，可切有头/无头） |
+| `nx-nx browser comments <B站评论分享链接> [--out <目录>] [--session <会话>]` | 展开目标评论楼 → 逐页翻页 → 每页截屏留证；未登录时 `--headed` 扫码一次，后续复用登录态 |
 | `nx-nx orchestrate [op] [--name <名>] [--text <JSON>\|--file <路径>]` | 工作流编排：list / resources / show / validate / save / remove / run（脚本 + 浏览器节点连成单链；含内置业务案例 `rivexport`） |
 
 所有命令支持 `--json`（机器可读）与 `--store <path>`（覆盖存储路径）。

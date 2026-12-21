@@ -1,4 +1,6 @@
 // browser 模块的 service 门面：action 只调这里，core/browser 做实际工作。
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { badInput } from '../../core/errors/index.js';
 import {
   executeWorkflow,
@@ -7,6 +9,11 @@ import {
   type ExecutionResult,
   type PreviewResult,
 } from '../../core/browser/executor.js';
+import {
+  defaultBilibiliOutDir,
+  parseBilibiliCommentUrl,
+  type BilibiliCommentTarget,
+} from '../../core/browser/bilibili.js';
 import {
   listWorkflows,
   loadWorkflow,
@@ -26,6 +33,12 @@ interface Ref {
   set?: string[];
   /** 显式模式覆盖（--headed / --headless / 面板选择）；undefined = 交给 env / 流程。 */
   headless?: boolean;
+  /** comments / login 的 B 站链接（位置参数或 --url）。 */
+  url?: string;
+  /** comments 的截图输出目录；缺省 output/bilibili-<rootId>。 */
+  out?: string;
+  /** 浏览器持久化会话名；缺省 bilibili（登录态就存在这个目录里）。 */
+  session?: string;
 }
 
 export interface ModeInfo {
@@ -71,7 +84,15 @@ export type DispatchResult =
       error?: string;
     }
   | ({ op: 'dry'; format: WorkflowFormat } & PreviewResult)
-  | ({ op: 'run' } & ExecutionResult);
+  | ({ op: 'run' } & ExecutionResult)
+  | ({ op: 'login' } & ExecutionResult & { session: string; sessionDir?: string })
+  | ({ op: 'comments' } & ExecutionResult & {
+        out: string;
+        rootId: string;
+        videoId?: string;
+        manifestPath?: string;
+        screenshots: string[];
+      });
 
 function countSteps(workflow: Workflow): number {
   let total = 0;
@@ -159,9 +180,80 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
         ...(await executeWorkflow(workflow, { set: parseSet(ref.set), headless: ref.headless })),
       };
     }
+    case 'login': {
+      const url = ref.url?.trim() || 'https://www.bilibili.com/';
+      const session = ref.session?.trim() || 'bilibili';
+      const { workflow } = loadWorkflow({ name: 'bilibili-login' });
+      const result = await executeWorkflow(workflow, { set: { url, session }, headless: false });
+      return {
+        op: 'login',
+        ...result,
+        session,
+        sessionDir: result.nodes[0]?.browser?.sessionDir,
+      };
+    }
+    case 'comments': {
+      if (!ref.url?.trim()) {
+        throw badInput('browser comments 需要 B 站评论分享链接：nx-nx browser comments <url>');
+      }
+      const target = parseBilibiliCommentUrl(ref.url);
+      const session = ref.session?.trim() || 'bilibili';
+      const out = ref.out?.trim() || defaultBilibiliOutDir(target.rootId);
+      // 有头模式（--headed 或 env 指定）未登录时等用户扫码；无头模式快速失败。
+      const mode = resolveBrowserMode({ override: ref.headless, workflow: true });
+      const set = {
+        url: target.url,
+        out,
+        session,
+        waitLogin: mode.headless ? '' : '1',
+      };
+      const { workflow } = loadWorkflow({ name: 'bilibili-comments' });
+      const result = await executeWorkflow(workflow, { set, headless: ref.headless });
+      const pages = Number(result.vars.pages ?? 0);
+      const manifest = result.ok
+        ? writeCommentsManifest(out, target, session, pages)
+        : { manifestPath: undefined, screenshots: [] };
+      return {
+        op: 'comments',
+        ...result,
+        out,
+        rootId: target.rootId,
+        videoId: target.videoId,
+        ...manifest,
+      };
+    }
     default:
-      throw badInput(`未知 browser 子操作: ${op}（可用：list | show | validate | dry | run）`);
+      throw badInput(
+        `未知 browser 子操作: ${op}（可用：list | show | validate | dry | run | login | comments）`,
+      );
   }
+}
+
+/** 成功后把证据清单写到输出目录：URL / rootId / 采集时间 / 页数 / 实际落盘的截图。 */
+function writeCommentsManifest(
+  out: string,
+  target: BilibiliCommentTarget,
+  session: string,
+  pages: number,
+): { manifestPath: string; screenshots: string[] } {
+  const outAbs = resolve(process.cwd(), out);
+  mkdirSync(outAbs, { recursive: true });
+  const expected = ['context-full.png'];
+  for (let i = 1; i <= pages; i++) expected.push(`thread-page-${String(i).padStart(2, '0')}.png`);
+  const screenshots = expected.filter((f) => existsSync(join(outAbs, f)));
+  const manifestPath = join(outAbs, 'manifest.json');
+  const manifest = {
+    kind: 'bilibili-comment-thread-evidence',
+    capturedAt: new Date().toISOString(),
+    url: target.url,
+    rootId: target.rootId,
+    videoId: target.videoId,
+    session,
+    pages,
+    screenshots,
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  return { manifestPath, screenshots };
 }
 
 /** 步骤的一行摘要（CLI dry 输出用）。 */
@@ -234,6 +326,35 @@ export function render(r: DispatchResult): string {
         if (n.detail) lines.push(`      ${n.detail}`);
       }
       return lines.join('\n');
+    }
+    case 'login':
+      return [
+        `${r.ok ? '✔' : '✘'} B 站登录（会话 ${r.session}）:`,
+        ...render((() => {
+          const { op: _op, session: _session, sessionDir: _sessionDir, ...rest } = r;
+          return { op: 'run' as const, ...rest };
+        })()).split('\n').slice(1),
+        ...(r.sessionDir ? [`  会话目录: ${r.sessionDir}`] : []),
+      ].join('\n');
+    case 'comments': {
+      const margin = [
+        `评论楼 rootId: ${r.rootId}${r.videoId ? ` · 视频 ${r.videoId}` : ''}`,
+        `证据目录: ${r.out}`,
+      ];
+      if (r.ok) {
+        margin.push(
+          `共采集 ${r.vars.pages ?? 0} 页 / ${r.screenshots.length} 张截图`,
+          `清单: ${r.manifestPath ?? ''}`,
+        );
+      }
+      return [
+        `${r.ok ? '✔' : '✘'} B 站评论楼留证:`,
+        ...margin.map((m) => `  ${m}`),
+        ...render((() => {
+          const { op: _op, out: _out, rootId: _rootId, videoId: _videoId, manifestPath: _manifestPath, screenshots: _screenshots, ...rest } = r;
+          return { op: 'run' as const, ...rest };
+        })()).split('\n').slice(1),
+      ].join('\n');
     }
   }
 }

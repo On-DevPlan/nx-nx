@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+### B 站评论楼截图留证：`browser comments` + `paginate` 步骤 + 持久化登录会话
+
+- browser 步骤新增 `paginate`：点击「下一页」，等待 `contentSelector` 的文本指纹
+  （递归穿透 open shadow DOM）实际变化后再截图，避免固定 sleep 重复截同一页；
+  支持 `screenshotSelector`、`path` 里的 `{{page}}` / `{{pageNum}}`、`max`、`settleMs`、
+  结果页数写回 `vars[as]`。`screenshot` 也支持 `selector` 做元素截图。
+- 内置 `bilibili-comments.yaml` / `bilibili-login.yaml`：解析带 `comment_root_id` /
+  `#reply<id>` 的分享链接 → 探测 `#limit-mask` → 展开目标评论楼 → 逐页翻页并截整栋楼 →
+  写 `manifest.json`。登录态持久化在 `~/.nx-nx/browser/sessions/<session>/`（缺省 `bili`），
+  无头未登录时快速失败并提示 `browser login --headed`，有头时等待扫码后继续、后续复用。
+- 新增 `browser comments <url>` 与 `browser login` 子操作（与既有 `browser` 单 action 同源，
+  不新增 action 以免触发编译期路由歧义预算）；`--url` / `--out` / `--session` 可覆盖默认值。
+- 真站实测目标评论楼（rootId `327530264672`，107 条回复 / 11 页）：有头扫码一次后，
+  无头复跑复用登录态，展开 → 11 页逐页截屏 → 12 张图 + `manifest.json` 全绿；
+  新增 `tests/unit/bilibili-capture.test.mjs`（本地 shadow DOM 夹具 + 真 Playwright 驱动）。
+- A05 文档、README、eslint 忽略规则（统一忽略 `.tool/**`）同步。
+
 ### rivexport 浏览器自动化：未登录且缺邮箱时快速失败
 
 - browser 步骤新增 `fail`：命中步骤级 `when` 时以插值后的 `message` 终止流程；

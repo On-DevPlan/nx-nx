@@ -1,0 +1,37 @@
+# B 站登录：打开页面（默认首页，也可传评论分享链接让登录弹窗直接出现），
+# 等待用户在有头窗口扫码 / 密码登录，登录态写入持久会话目录。
+# 后续 browser comments 用同一个 session 即可复用登录态，无需重复登录。
+version: 1
+name: bilibili-login
+description: '打开 B 站并等待扫码登录，登录态写入持久会话（供 bilibili-comments 复用）'
+vars:
+  url: https://www.bilibili.com/
+  session: bilibili
+nodes:
+  - id: login
+    type: browser
+    config:
+      session: "{{session}}"
+      headless: false
+      channel: chrome
+      timeout: 60000
+      steps:
+        - action: open
+          url: "{{url}}"
+          label: '打开 B 站'
+        - action: wait
+          waitForMs: 1500
+          label: '等页面渲染'
+        - action: probe
+          selector: '.header-avatar-unlogin-entry'
+          as: needsLogin
+          label: '探测是否未登录（顶栏登录入口）'
+        - action: wait
+          when: "{{needsLogin}} == 1"
+          selector: '.header-avatar-unlogin-entry'
+          waitFor: detached
+          timeout: 300000
+          label: '等待扫码 / 密码登录（5 分钟内完成）'
+        - action: wait
+          waitForMs: 1000
+          label: '等登录态写入会话'

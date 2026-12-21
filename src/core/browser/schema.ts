@@ -19,10 +19,11 @@ export const browserStepSchema = z.object({
     'select', // 下拉框：selector + value
     'text', // 读取文本：selector → 写入 vars[as]
     'snapshot', // 记录当前页面可访问性快照到报告
-    'screenshot', // 截图到 path（可插值）
+    'screenshot', // 截图到 path（可插值）；给 selector 则截该元素
     'download', // 点击 selector 触发下载并存到 path（等真实 download 事件）
     'probe', // 探测 selector 是否存在 → 写入 vars[as]（"1"/"0"），用于条件分支
     'fail', // 显式失败：把插值后的 message 作为步骤错误抛出（含诊断信息）
+    'paginate', // 点击「下一页」翻页：等内容变化 → 逐页截图 → 写页数到 vars[as]
   ]),
   when: z.string().optional(), // 步骤级条件：不满足则跳过这一步（同节点级 when 语法）
   url: z.string().optional(),
@@ -32,11 +33,17 @@ export const browserStepSchema = z.object({
   as: z.string().optional(), // text 动作把结果写进哪个变量
   waitFor: z.enum(['visible', 'hidden', 'attached', 'detached']).optional(),
   waitForMs: z.number().nonnegative().optional(),
-  path: z.string().optional(), // screenshot / download 的落盘路径
+  path: z.string().optional(), // screenshot / download / paginate 的落盘路径（paginate 支持 {{page}}）
   expect: z.string().optional(), // download：期望的文件名（站点给的 suggestedFilename），不符即失败
   label: z.string().optional(), // 报告里显示的名字
   timeout: z.number().positive().optional(), // 单步超时（毫秒）
   message: z.string().optional(), // fail 步骤的错误消息（支持 {{var}} 插值）
+  // paginate：selector 是「下一页」按钮；contentSelector 用来判定翻页后内容确实变了；
+  // screenshotSelector 给定时截该元素（如整个评论楼），否则截整页。
+  contentSelector: z.string().optional(),
+  screenshotSelector: z.string().optional(),
+  max: z.number().int().positive().optional(), // 最多翻几页（含第 1 页），默认 200
+  settleMs: z.number().nonnegative().optional(), // 每页内容变化后、截图前的稳定等待
 });
 
 // 一个节点：id 稳定、type 决定执行器、config 交给对应 handler。

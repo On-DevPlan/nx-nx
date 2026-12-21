@@ -5,7 +5,7 @@
 // 零依赖可单测；缺依赖时给出可操作的错误，而不是让整个 nx-nx 装载失败。
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { external } from '../errors/index.js';
 import type { ModeSource } from './mode.js';
 import type { BrowserStep } from './schema.js';
@@ -53,9 +53,17 @@ interface PageLike {
     first(): {
       textContent(opts?: { timeout?: number }): Promise<string | null>;
       click(opts?: { timeout?: number }): Promise<void>;
+      screenshot?(opts?: { path?: string }): Promise<unknown>;
+      isVisible?(): Promise<boolean>;
+      isEnabled?(): Promise<boolean>;
     };
+    // 多元素求值：paginate 用它算「翻页后内容是否真的变了」的指纹（可穿透 shadow DOM）。
+    evaluateAll?<R>(fn: (els: unknown[]) => R, arg?: unknown): Promise<R>;
   };
   screenshot(opts?: { path?: string }): Promise<unknown>;
+  evaluate<R>(fn: (arg: unknown) => R, arg?: unknown): Promise<R>;
+  /** 页面侧字符串求值（穿透 shadow DOM 计算指纹；避开 esbuild 注入的 __name）。 */
+  evaluateString?<R>(expr: string): Promise<R>;
   // download 步骤需要等真实下载事件；老版本 Playwright 没有就报可操作的错。
   waitForEvent?(name: string, opts?: { timeout?: number }): Promise<unknown>;
   accessibility?: { snapshot(opts?: unknown): Promise<unknown> };
@@ -114,12 +122,18 @@ export async function runBrowserSteps(
     args: ['--no-sandbox'],
     timeout: opts.timeout,
   });
+  // page.evaluate(fn, arg) 在本机 Playwright 上对函数序列化有兼容问题，
+  // 这里挂一个纯页面侧字符串求值薄桥（只解可执行 JS，不引入外部依赖）。
+  const pageBridge = (p: PageLike): PageLike =>
+    Object.assign(Object.create(Object.getPrototypeOf(p) as object), p, {
+      evaluateString: (expr: string) => p.evaluate((code: unknown) => eval(code as string), expr),
+    });
 
   const reports: StepReport[] = [];
   const vars: Record<string, string> = {};
   let page: PageLike | undefined;
   try {
-    page = await context.newPage();
+    page = pageBridge(await context.newPage());
     for (const step of steps) {
       const started = Date.now();
       if (!evalStepWhen(step, vars)) {
@@ -221,8 +235,42 @@ async function runStep(
     case 'screenshot': {
       if (!step.path && !vars._screenshotPath) throw external('screenshot 步骤缺 path');
       const path = step.path ?? vars._screenshotPath;
-      await page.screenshot({ path });
-      return `截图 → ${path}`;
+      if (!path) throw external('screenshot 步骤缺 path');
+      await shoot(page, step.selector, path);
+      return `${step.selector ? `元素截图 ${step.selector}` : '截图'} → ${path}`;
+    }
+    case 'paginate': {
+      requireSelector(step);
+      const max = step.max ?? 200;
+      const pathTemplate = step.path;
+      const settleMs = step.settleMs ?? 0;
+      let pages = 0;
+      // 先截第 1 页，再循环点「下一页」并等内容变化后截下一页。
+      for (let pageNo = 1; pageNo <= max; pageNo++) {
+        if (pageNo > 1) {
+          const next = page.locator(step.selector);
+          if ((await next.count()) === 0) break;
+          const first = next.first();
+          if (first.isVisible && !(await first.isVisible())) break;
+          if (first.isEnabled && !(await first.isEnabled())) break;
+          const before = step.contentSelector ? await fingerprint(page, step.contentSelector) : '';
+          await first.click({ timeout });
+          if (step.contentSelector) {
+            await waitForChange(page, step.contentSelector, before, timeout);
+          } else {
+            await page.waitForTimeout(Math.max(settleMs, 300));
+          }
+        }
+        if (settleMs) await page.waitForTimeout(settleMs);
+        if (pathTemplate) await shoot(page, step.screenshotSelector, formatPagePath(pathTemplate, pageNo));
+        pages = pageNo;
+      }
+      if (step.as) vars[step.as] = String(pages);
+      const shotNote = pathTemplate
+        ? `，截图 ${pages} 张 → ${formatPagePath(pathTemplate, 1)}` +
+          (pages > 1 ? ` … ${formatPagePath(pathTemplate, pages)}` : '')
+        : '';
+      return `共 ${pages} 页${shotNote}`;
     }
     case 'download': {
       requireSelector(step);
@@ -271,6 +319,117 @@ async function runStep(
 
 function requireSelector(step: BrowserStep): asserts step is BrowserStep & { selector: string } {
   if (!step.selector) throw external(`${step.action} 步骤缺 selector`);
+}
+
+/** 截图：有 selector 时截该元素（如整个评论楼），否则截整页；目录不存在自动创建。 */
+async function shoot(page: PageLike, selector: string | undefined, path: string): Promise<void> {
+  mkdirSync(dirname(path), { recursive: true });
+  if (selector) {
+    const loc = page.locator(selector).first();
+    if (!loc.screenshot) throw external('当前 Playwright 版本不支持元素截图（locator.screenshot）');
+    await loc.screenshot({ path });
+    return;
+  }
+  await page.screenshot({ path });
+}
+
+/** paginate 的路径模板：{{page}} → 两位补零（01、02…），{{pageNum}} → 不补零。 */
+function formatPagePath(template: string, pageNo: number): string {
+  return template
+    .replace(/\{\{\s*page\s*\}\}/g, String(pageNo).padStart(2, '0'))
+    .replace(/\{\{\s*pageNum\s*\}\}/g, String(pageNo));
+}
+
+/**
+ * 取一段 CSS 选择器命中元素的文本指纹（递归穿透 open shadow DOM）——
+ * 翻页是否真的换页靠它判断，而不是固定 sleep 或假设页面结构。
+ *
+ * 走 page.evaluateString：Playwright 的 CSS 选择器本身能穿透 open shadow root，
+ * 但 document.querySelectorAll 不会；这里按空格分段逐层展开 shadowRoot。
+ */
+async function fingerprint(page: PageLike, selector: string): Promise<string> {
+  const expr = `(function(){
+    var sel = ${JSON.stringify(selector)};
+    function textOf(root) {
+      var out = '';
+      function walk(node) {
+        if (node.nodeType === 3) { out += node.textContent || ''; return; }
+        if (node.nodeType !== 1) return;
+        var tag = (node.tagName || '').toUpperCase();
+        if (tag === 'STYLE' || tag === 'SCRIPT') return;
+        if (node.shadowRoot) {
+          for (var i = 0; i < node.shadowRoot.childNodes.length; i++) walk(node.shadowRoot.childNodes[i]);
+        }
+        for (var j = 0; j < node.childNodes.length; j++) walk(node.childNodes[j]);
+      }
+      walk(root);
+      return out.replace(/\\s+/g, ' ').trim();
+    }
+    // B 站的回复列表挂在 bili-comment-replies-renderer 的 shadowRoot 下；
+    // 该组件本身没有 shadowRoot（它落在子元素上），逐层展开时要把子元素的 shadowRoot 一并纳入。
+    function expand(el, next) {
+      next.push({ node: el, scope: el.shadowRoot || el });
+      if (el.shadowRoot) next.push({ node: el.shadowRoot, scope: el.shadowRoot });
+      var hosts = el.shadowRoot ? el.shadowRoot.children : el.children;
+      for (var ci = 0; ci < hosts.length; ci++) {
+        var child = hosts[ci];
+        if (child.shadowRoot) next.push({ node: child.shadowRoot, scope: child.shadowRoot });
+      }
+      if (el.tagName === 'BILI-COMMENT-THREAD-RENDERER') {
+        var rr = el.querySelector('bili-comment-replies-renderer');
+        if (rr && rr.shadowRoot) {
+          next.push({ node: rr.shadowRoot, scope: rr.shadowRoot });
+          for (var ri = 0; ri < rr.shadowRoot.children.length; ri++) {
+            var rc = rr.shadowRoot.children[ri];
+            next.push({ node: rc, scope: rc.shadowRoot || rc });
+          }
+        }
+      }
+    }
+    var frontier = [{ node: document, scope: document }];
+    var segs = sel.split(' ');
+    for (var si = 0; si < segs.length; si++) {
+      var seg = segs[si];
+      var tag = seg.split('#')[0].split(':')[0].toLowerCase();
+      var id = seg.indexOf('#') >= 0 ? seg.slice(seg.indexOf('#') + 1).split(':')[0] : '';
+      var firstOfType = seg.indexOf(':first-of-type') >= 0;
+      var next = [];
+      for (var fi = 0; fi < frontier.length; fi++) {
+        var scope = frontier[fi].scope;
+        var els = scope.querySelectorAll('*');
+        for (var ei = 0; ei < els.length; ei++) {
+          var el = els[ei];
+          if (tag && el.tagName.toLowerCase() !== tag) continue;
+          if (id && el.id !== id) continue;
+          if (firstOfType) {
+            var sibs = el.parentNode ? Array.prototype.slice.call(el.parentNode.children)
+              .filter(function(x){ return x.tagName === el.tagName; }) : [el];
+            if (sibs[0] !== el) continue;
+          }
+          expand(el, next);
+        }
+      }
+      frontier = next;
+    }
+    return frontier.map(function(f){ return textOf(f.node); }).join('\\u0001');
+  })()`;
+  if (page.evaluateString) return page.evaluateString<string>(expr);
+  return page.evaluate<string>((code: unknown) => eval(code as string), expr);
+}
+
+async function waitForChange(
+  page: PageLike,
+  selector: string,
+  before: string,
+  timeout: number,
+): Promise<void> {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const now = await fingerprint(page, selector);
+    if (now !== before) return;
+    await page.waitForTimeout(150);
+  }
+  throw external(`paginate 等待翻页内容变化超时（${selector}）`);
 }
 
 /** 步骤级 when：先把未定义变量替换成空串（保持原语义），再用节点级同一套条件解析。 */

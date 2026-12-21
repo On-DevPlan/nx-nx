@@ -13,12 +13,15 @@
 | 看流程原文（YAML/JSON） | `nx-nx browser show --name <名>` |
 | 干跑预览：插值后的步骤 | `nx-nx browser dry --name <名>` |
 | 跑流程 | `nx-nx browser run --name <名>` 或 `--file <路径>` |
+| B 站评论楼留证（展开 + 逐页翻页 + 每页截图） | `nx-nx browser comments <分享链接>` |
+| B 站扫码登录并保存会话 | `nx-nx browser login` |
 | 覆盖流程里的变量 | `nx-nx browser run --name <名> --set email=me@example.com` |
 | 弹出窗口看每一步 | `nx-nx browser run --name <名> --headed` |
 | 强制不弹窗口 | `nx-nx browser run --name <名> --headless` |
 | 启动面板时定默认模式 | `nx-nx serve --headed` / `nx-nx serve --headless` |
 
-`browser` 只有一条命令，`op` 是可选位置参数：`list` / `show` / `validate` / `dry` / `run`（缺省 `run`）。
+`browser` 只有一条命令，`op` 是可选位置参数：`list` / `show` / `validate` / `dry` / `run` /
+`login` / `comments`（缺省 `run`）。
 面板「浏览器」页 = 同一份数据的可视化看板（步骤卡片 + 原文 + 运行结果）。
 
 ## 1. 工作流怎么串
@@ -45,7 +48,8 @@
 | `probe` | `selector`, 可选 `as` | 探测元素存在 → 变量写 `1`/`0`，配 `when` 做分支 |
 | `fail` | 可选 `message` | 显式失败：把 `message` 作为可读错误终止流程（如缺少登录邮箱时快速报错） |
 | `download` | `selector`, `path`；可选 `expect` | 点击并等真实 download 事件存到 `path`；`expect` 是期望文件名，不符即失败 |
-| `snapshot` / `screenshot` | `path`（截图） | 记录页面快照 / 截图 |
+| `paginate` | `selector`；可选 `contentSelector` / `screenshotSelector` / `path` / `max` / `settleMs` / `as` | 反复点「下一页」，等 `contentSelector` 内容确实变化后再截 `{{page}}` 编号的图；页数写入 `vars[as]` |
+| `screenshot` / `snapshot` | `path`（截图），可选 `selector` | 记录页面快照 / 截图（给 `selector` 时只截该元素，可穿透 shadow DOM） |
 
 选择器用 CSS；`button:has-text('转换')` 这类 Playwright 文本选择器也支持。
 所有字符串字段都做 `{{var}}` 插值。
@@ -101,6 +105,35 @@ nx-nx browser run --name rivexport-convert --set email=other@example.com,revFile
 
 登录态靠 `config.session`（相对名）保留在 `~/.nx-nx/browser/sessions/<session>/`，
 下一次运行同样是这个 session 就无需重复登录。
+
+## 3.5 B 站评论楼截图留证（`browser comments`）
+
+给一个带 `comment_root_id` 或 `#reply<id>` 的 B 站评论分享链接，一条命令把整栋评论楼
+展开、逐页翻完并每页截屏，作为讨论留证：
+
+```bash
+nx-nx browser comments 'https://www.bilibili.com/video/BV1CJUVz2EVj?comment_on=1&comment_root_id=327530264672&share_tag=s_i#reply327530264672'
+# 指定输出目录与会话名：
+nx-nx browser comments --url '<分享链接>' --out D:/tmp/bili-evidence --session bili
+```
+
+- 目标评论楼 = `#feed` 第一项（分享链接里的 `comment_root_id` 让 B 站把它置顶并高亮）。
+  评论区是 open shadow DOM（`bili-comments` → `bili-comment-thread-renderer` →
+  `bili-comment-replies-renderer`），Playwright 的 CSS 选择器能穿透，无需改 driver 选择器语法。
+- 流程 `bilibili-comments.yaml`：打开链接 → `probe` 登录遮罩 `#limit-mask` →
+  点「点击查看」展开全部回复 → `paginate` 点「下一页」，等回复列表文本指纹变化后截整个评论楼 →
+  写 `manifest.json`（URL / rootId / 页数 / 截图清单）。
+- `paginate` 不是按固定毫秒数翻页，而是按 `contentSelector` 的实际内容变化判定换页；
+  到最后一页「下一页」按钮消失即停，最多 `max` 页（默认 200）。
+- 产物默认在 `output/bilibili-<rootId>/`：`context-full.png`（整页上下文）+
+  `thread-page-01.png … thread-page-11.png`（每页整个评论楼）+ `manifest.json`。
+- **登录态持久化**：会话 `bili` 落在 `~/.nx-nx/browser/sessions/bili/`，
+  与用户正在用的 ego 浏览器 profile 隔离。
+  - 无头模式未登录 → 立即失败并提示下一步，不空等；
+  - `nx-nx browser login --headed`（或 `browser comments <链接> --headed`）打开真实窗口，
+    扫码登录后 `#limit-mask` 消失即完成；之后所有 `browser comments` 直接复用该会话，
+    不需要重复登录。
+  - `--session <名>` 可把登录态分到不同用户目录。
 
 ## 4. 写自己的流程（YAML / JSON）
 

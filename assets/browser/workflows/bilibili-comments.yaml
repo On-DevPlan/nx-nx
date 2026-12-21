@@ -1,0 +1,95 @@
+# B 站评论楼截图留证：打开评论分享链接 → 未登录快速失败或等待登录 →
+# 展开目标评论楼的全部回复 → 逐页点「下一页」→ 每页截整个评论楼。
+#
+# 目标评论楼 = #feed 的第一项：带 comment_root_id 打开时 B 站会把该评论楼置顶。
+# 评论正文在 open shadow DOM 里（bili-comments → bili-comment-thread-renderer →
+# bili-comment-replies-renderer），Playwright 的 CSS 选择器会自动穿透 shadow root。
+#
+# 登录态由 config.session 持久化（~/.nx-nx/browser/sessions/<session>/）：
+#   - 无头模式未登录 → fail 步骤立即报错，提示先执行 browser login；
+#   - 有头模式未登录（waitLogin=1，由 service 按模式注入）→ 等用户在窗口里扫码，
+#     #limit-mask 消失后继续；登录一次后续运行复用同一会话目录。
+#
+# 输出（{{out}}）：
+#   context-full.png           整页上下文（视频标题 / 评论区）
+#   thread-page-01.png …       每页评论楼元素截图（根评论 + 当前页回复 + 分页条）
+#   manifest.json              由 service 在成功后写入（URL / rootId / 页数 / 截图清单）
+version: 1
+name: bilibili-comments
+description: '展开 B 站评论楼 → 逐页翻页 → 每页截屏留证（登录态持久化在 session）'
+vars:
+  url: ''
+  out: output/bilibili-comments
+  session: bilibili
+  waitLogin: ''
+nodes:
+  - id: comments
+    type: browser
+    config:
+      session: "{{session}}"
+      headless: true
+      channel: chrome
+      timeout: 60000
+      steps:
+        - action: open
+          url: "{{url}}"
+          label: '打开评论分享链接'
+        - action: wait
+          selector: 'bili-comments bili-comment-thread-renderer'
+          waitFor: attached
+          timeout: 60000
+          label: '等评论区渲染'
+        - action: wait
+          waitForMs: 1500
+          label: '等评论异步加载'
+        - action: probe
+          selector: 'bili-comments #limit-mask'
+          as: needsLogin
+          label: '探测是否未登录（登录遮罩）'
+        # 有头模式：给用户时间在窗口里扫码/密码登录；登录成功后遮罩消失。
+        - action: wait
+          when: "{{needsLogin}} == 1 and {{waitLogin}} == 1"
+          selector: 'bili-comments #limit-mask'
+          waitFor: detached
+          timeout: 300000
+          label: '未登录 → 等待在浏览器窗口扫码登录'
+        # 无头模式：不空等，直接给出可操作的下一步。
+        - action: fail
+          when: "{{needsLogin}} == 1 and {{waitLogin}} != 1"
+          message: 'B 站未登录：先运行 nx-nx browser login <链接> --headed 扫码登录（登录态持久化在会话 {{session}}，后续复用），或本次加 --headed 等待登录'
+          label: '未登录 → 快速失败并提示登录'
+        # 登录可能触发页面刷新：再等评论区与数据就绪。
+        - action: wait
+          when: "{{needsLogin}} == 1"
+          selector: 'bili-comments bili-comment-thread-renderer'
+          waitFor: attached
+          timeout: 60000
+          label: '等登录后的评论区'
+        - action: wait
+          when: "{{needsLogin}} == 1"
+          waitForMs: 1500
+          label: '等登录后的评论数据'
+        - action: probe
+          selector: 'bili-comments #feed bili-comment-thread-renderer:first-of-type bili-comment-replies-renderer #view-more bili-text-button'
+          as: hasMore
+          label: '探测目标评论楼是否有折叠回复'
+        - action: click
+          when: "{{hasMore}} == 1"
+          selector: 'bili-comments #feed bili-comment-thread-renderer:first-of-type bili-comment-replies-renderer #view-more bili-text-button'
+          label: '展开评论楼的全部回复'
+        - action: wait
+          when: "{{hasMore}} == 1"
+          waitForMs: 2000
+          label: '等回复列表与分页器加载'
+        - action: screenshot
+          path: '{{out}}/context-full.png'
+          label: '整页截图（视频标题与评论区上下文）'
+        - action: paginate
+          selector: 'bili-comments #feed bili-comment-thread-renderer:first-of-type bili-comment-replies-renderer #pagination-body bili-text-button:text-is("下一页")'
+          contentSelector: 'bili-comments #feed bili-comment-thread-renderer:first-of-type bili-comment-reply-renderer'
+          screenshotSelector: 'bili-comments #feed bili-comment-thread-renderer:first-of-type'
+          path: '{{out}}/thread-page-{{page}}.png'
+          max: 200
+          settleMs: 400
+          as: pages
+          label: '逐页翻页并截图整个评论楼'
