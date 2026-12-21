@@ -18,6 +18,9 @@
 #   - 标量以 {{ 开头会被 YAML 当成 flow mapping，模板变量必须加引号："{{site}}"
 #   - when 条件整段加引号："{{needsLogin}} == 1"
 #   - 含引号 / 冒号的选择器用单引号或双引号包住
+#
+# 未登录且邮箱为空时 fail 步骤会立即终止（不启动浏览器、不空等节点超时）；
+# 只要邮箱已配置或会话已登录，全部步骤照常执行。
 version: 1
 name: rivexport-dispatch
 description: '打开 RivExport → 登录 → 上传 .rev → 转换 → 等本次任务行 → 下载 .riv'
@@ -48,6 +51,12 @@ nodes:
           selector: 'form.login-form input.field[inputmode="email"]'
           as: needsLogin
           label: '探测是否未登录'
+        # 未登录却没有邮箱时立刻失败并指出 RIVEXPORT_EMAIL；否则 fill 会把空串
+        # 写进表单、click 后卡到节点超时（120s），日志里看不出是账号没配。
+        - action: fail
+          when: "{{needsLogin}} == 1 and {{email}} == ''"
+          message: '未登录且邮箱为空：请设置环境变量 RIVEXPORT_EMAIL（仅登录需要，不写入仓库）后重跑'
+          label: '缺少邮箱 → 立即失败'
         - action: fill
           selector: 'form.login-form input.field[inputmode="email"]'
           value: "{{email}}"

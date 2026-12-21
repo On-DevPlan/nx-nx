@@ -136,10 +136,10 @@ RIVEXPORT_EMAIL=you@example.com nx-nx orchestrate run --name rivexport
 | --- | --- |
 | `rive 退出码 N` + 提示 `rive login` | `.rev` 导出需要登录态：先 `rive login`（持久化，一次即可） |
 | `rive 退出码 0 但没有生成 .rev` | 用 `--headed` / 手动跑一次 `rive <项目> --rev=<路径>` 看输出 |
-| 卡在「等上传控件出现」 | 站点未登录且邮箱不对：设置 `RIVEXPORT_EMAIL`，或切有头手动登录一次 |
+| 卡在「等上传控件出现」 | 站点未登录且邮箱不对：`RIVEXPORT_EMAIL` 为空时现在会在 `probe` 后的 `fail` 步骤立即报「未登录且邮箱为空」，不再空等 120 秒；设置环境变量，或切有头手动登录一次 |
 | 卡在「等转换完成」 | 站点改版或上传未成功：`nx-nx browser dry --name rivexport-dispatch --set ...` 对照步骤 |
 | `download 产物名不符` | 点到了队列里的旧任务行：确认 `revName` 与实际上传文件同名，且等待步骤锁定了第一行 |
-| `缺少 .riv` / `.riv 是空文件` | 浏览器节点没真正下载到产物：看 n2 的步骤摘要，确认「下载」按钮出现 |
+| `缺少 .riv` / `.riv 是空文件` | 浏览器节点没真正下载到产物：看 n2 的步骤摘要，确认「下载」按钮出现；CLI `orchestrate run` 会展示浏览器节点的全部步骤（不再截到 12 行） |
 | `找不到 rive CLI` | `--rive-bin <路径>` 或 `RIVE_BIN` |
 
 ## 5. 实测与边界

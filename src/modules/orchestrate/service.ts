@@ -211,7 +211,7 @@ export function render(r: DispatchResult): string {
         lines.push(`  ${mark} ${n.id} [${n.type}] ${n.title} ← ${n.resource}  (${n.durationMs}ms)`);
         if (n.detail) lines.push(`      ${n.detail}`);
         if (n.output) {
-          for (const line of n.output.split('\n').slice(0, 12)) lines.push(`      ${line}`);
+          for (const line of n.output.split('\n')) lines.push(`      ${line}`);
         }
       }
       return lines.join('\n');

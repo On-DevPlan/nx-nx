@@ -32,17 +32,20 @@ test('内置 rivexport-convert 是 YAML，步骤序列与真站验证顺序一�
   assert.equal(cfg.timeout, 60000);
   assert.deepEqual(
     cfg.steps.map((s) => s.action),
-    ['open', 'wait', 'probe', 'fill', 'click', 'wait', 'upload', 'wait', 'click'],
+    ['open', 'wait', 'probe', 'fail', 'fill', 'click', 'wait', 'upload', 'wait', 'click'],
   );
   assert.equal(cfg.steps[0].url, '{{site}}');
   assert.equal(cfg.steps[2].as, 'needsLogin');
-  assert.equal(cfg.steps[3].when, '{{needsLogin}} == 1');
-  assert.equal(cfg.steps[3].value, '{{email}}');
+  assert.equal(cfg.steps[3].action, 'fail');
+  assert.match(cfg.steps[3].when, /\{\{email\}\}/);
+  assert.match(cfg.steps[3].message, /RIVEXPORT_EMAIL/);
+  assert.equal(cfg.steps[4].when, '{{needsLogin}} == 1');
+  assert.equal(cfg.steps[4].value, '{{email}}');
   // 内置数据不落个人邮箱：email 声明为 $ENV:RIVEXPORT_EMAIL，运行期取值。
   assert.equal(workflow.vars.email, '$ENV:RIVEXPORT_EMAIL');
   assert.equal(cfg.steps[4].when, '{{needsLogin}} == 1');
-  assert.deepEqual(cfg.steps[6].files, ['{{revFile}}']);
-  assert.equal(cfg.steps[8].selector, "button:has-text('转换')");
+  assert.deepEqual(cfg.steps[7].files, ['{{revFile}}']);
+  assert.equal(cfg.steps[9].selector, "button:has-text('转换')");
 });
 
 test('listWorkflows 找到内置流程并带格式', () => {
@@ -163,7 +166,7 @@ test('service list / show / dry：报 YAML 格式并给出插值后的步骤', a
   assert.ok(item, 'list 应包含 rivexport-convert');
   assert.equal(item.format, 'yaml');
   assert.equal(item.nodeCount, 1);
-  assert.equal(item.stepCount, 9);
+  assert.equal(item.stepCount, 10);
   assert.ok(item.description.length > 0);
 
   const show = await dispatch('show', { name: 'rivexport-convert' });
@@ -177,16 +180,16 @@ test('service list / show / dry：报 YAML 格式并给出插值后的步骤', a
   assert.equal(dry.nodes.length, 1);
   const node = dry.nodes[0];
   assert.equal(node.browser.session, 'rivexport');
-  assert.equal(node.steps.length, 9);
+  assert.equal(node.steps.length, 10);
   assert.equal(node.steps[0].url, 'https://rivexport.ltd/');
   // 邮箱来自环境变量，内置数据里没有值；本机未设置时插值为空。
-  assert.equal(node.steps[3].value, process.env.RIVEXPORT_EMAIL ?? '');
-  assert.deepEqual(node.steps[6].files, ['D:/tmp/export/sand-fill.rev']);
+  assert.equal(node.steps[4].value, process.env.RIVEXPORT_EMAIL ?? '');
+  assert.deepEqual(node.steps[7].files, ['D:/tmp/export/sand-fill.rev']);
   assert.match(render(dry), /预览 rivexport-convert/);
 
   const overridden = await dispatch('dry', { name: 'rivexport-convert', set: ['email=x@y.com'] });
   assert.equal(overridden.op, 'dry');
-  assert.equal(overridden.nodes[0].steps[3].value, 'x@y.com');
+  assert.equal(overridden.nodes[0].steps[4].value, 'x@y.com');
 });
 
 test('$ENV:NAME 变量引用：整值匹配才取值，未设置得空串，不参与字符串内展开', () => {
@@ -534,26 +537,30 @@ test('内置 rivexport-dispatch：上传 → 转换 → 等结果 → 下载 .ri
   assert.equal(cfg.session, '{{session}}');
   assert.deepEqual(
     cfg.steps.map((s) => s.action),
-    ['open', 'wait', 'probe', 'fill', 'click', 'wait', 'wait', 'upload', 'wait', 'wait', 'click', 'wait', 'download'],
+    ['open', 'wait', 'probe', 'fail', 'fill', 'click', 'wait', 'wait', 'upload', 'wait', 'wait', 'click', 'wait', 'download'],
   );
+  const missingEmail = cfg.steps[3];
+  assert.equal(missingEmail.action, 'fail');
+  assert.match(missingEmail.when, /\{\{email\}\}/);
+  assert.match(missingEmail.message, /RIVEXPORT_EMAIL/);
   // 队列列表异步渲染：上传前先等它加载完，避免上传回包与首刷相撞导致「转换」没提交。
-  assert.equal(cfg.steps[6].waitForMs, 2000);
+  assert.equal(cfg.steps[7].waitForMs, 2000);
   // 「转换」也锁定本次任务行（第一行 + 文件名），不点历史行里的按钮。
-  const convertWait = cfg.steps[8];
+  const convertWait = cfg.steps[9];
   assert.match(convertWait.selector, /\.row-wrap:first-child/);
   assert.match(convertWait.selector, /\.row__name\[title='\{\{revName\}\}'\]/);
   assert.match(convertWait.selector, /text-is\('转换'\)/);
   assert.equal(convertWait.timeout, 120000);
-  const convertClick = cfg.steps[10];
+  const convertClick = cfg.steps[11];
   assert.equal(convertClick.selector, convertWait.selector);
-  const waitDone = cfg.steps[11];
+  const waitDone = cfg.steps[12];
   assert.equal(waitDone.timeout, 600000);
   // 队列里有历史任务行：必须锁定「第一行 + 本次上传的文件名」，不能只匹配文本。
   // 用 title 属性做纯 CSS 匹配（Playwright 文本伪类放进 :has() 不生效）。
   assert.match(waitDone.selector, /\.row-wrap:first-child/);
   assert.match(waitDone.selector, /\.row__name\[title='\{\{revName\}\}'\]/);
   assert.match(waitDone.selector, /text-is\('下载'\)/);
-  const dl = cfg.steps[12];
+  const dl = cfg.steps[13];
   assert.equal(dl.path, '{{rivFile}}');
   assert.equal(dl.expect, '{{rivName}}');
   assert.match(dl.selector, /\.row-wrap:first-child/);
@@ -563,6 +570,33 @@ test('内置 rivexport-dispatch：上传 → 转换 → 等结果 → 下载 .ri
   assert.equal(dl.timeout, 120000);
   // 内置数据不带邮箱
   assert.equal(workflow.vars.email, '$ENV:RIVEXPORT_EMAIL');
+});
+
+test('fail 步骤：未登录且邮箱为空时立即失败，消息可读且带 RIVEXPORT_EMAIL', async () => {
+  const { workflow } = loadWorkflow({ name: 'rivexport-dispatch' });
+  const steps = parseBrowserConfig(workflow.nodes[0].config).steps;
+  const interpolated = interpolate(steps, { email: '', needsLogin: '1' });
+  const fail = interpolated.find((s) => s.action === 'fail');
+  assert.ok(fail);
+  assert.match(fail.message, /RIVEXPORT_EMAIL/);
+  // interpolate 已把 when 展开为字面条件；fail 早退只看插值后的条件本身。
+  const failWhen = interpolate([fail.when], { email: '', needsLogin: '1' })[0];
+  assert.equal(failWhen, "1 == 1 and  == ''");
+  const { runBrowserSteps } = await import(new URL('../../src/core/browser/driver.ts', import.meta.url).href);
+  const started = Date.now();
+  const result = await runBrowserSteps([{ ...fail, when: failWhen }], { headless: true, channel: 'chrome', timeout: 30000 });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, fail.message);
+  assert.match(result.error, /RIVEXPORT_EMAIL/);
+  assert.equal(result.steps.at(-1)?.action, 'fail');
+  // 真站流程里 open/wait/probe 先跑（约 1.5s），fail 命中后立即终止而不是等 120s 节点超时。
+  assert.ok(Date.now() - started < 10000, 'fail 诊断不应空等到节点超时');
+});
+
+test('evalWhen 支持 and 组合：两个条件都满足才执行', () => {
+  assert.equal(evalWhen("1 == 1 and  == ''", {}), true);
+  assert.equal(evalWhen("1 == 1 and x == ''", {}), false);
+  assert.equal(evalWhen("0 == 1 and  == ''", {}), false);
 });
 
 

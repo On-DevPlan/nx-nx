@@ -35,6 +35,11 @@ nodes:
           selector: 'form.login-form input.field[inputmode="email"]'
           as: needsLogin
           label: '探测是否未登录'
+        # 未登录却没有邮箱时立刻失败并指出 RIVEXPORT_EMAIL；否则会空填后卡在等待上传控件。
+        - action: fail
+          when: "{{needsLogin}} == 1 and {{email}} == ''"
+          message: '未登录且邮箱为空：请设置环境变量 RIVEXPORT_EMAIL（仅登录需要，不写入仓库）后重跑'
+          label: '缺少邮箱 → 立即失败'
         - action: fill
           selector: 'form.login-form input.field[inputmode="email"]'
           value: "{{email}}"

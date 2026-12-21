@@ -1,3 +1,14 @@
+## [Unreleased]
+
+### rivexport 浏览器自动化：未登录且缺邮箱时快速失败
+
+- browser 步骤新增 `fail`：命中步骤级 `when` 时以插值后的 `message` 终止流程；
+  `when` 支持 `and` 组合，比较值支持成对引号（`''` 才能匹配空串）。
+- 内置 `rivexport-convert` / `rivexport-dispatch` 在 `probe` 后加诊断步骤：未登录
+  且 `RIVEXPORT_EMAIL` 未配置时立即报可读错误，不再空填表单后耗到节点超时。
+- `orchestrate run` 的 CLI 报告不再把浏览器节点步骤摘要截断到 12 行，下载等末尾步骤可见。
+- A05/A07 文档与单测同步；真站全链路在目标 rive 项目复跑通过（构建 → 上传 → 转换 → 下载 → 校验）。
+
 ## [0.24.0] - 2026-12-12
 
 ### server-cli-web 模板补齐三级 help + `help`/`--help` 同义

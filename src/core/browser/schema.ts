@@ -22,6 +22,7 @@ export const browserStepSchema = z.object({
     'screenshot', // 截图到 path（可插值）
     'download', // 点击 selector 触发下载并存到 path（等真实 download 事件）
     'probe', // 探测 selector 是否存在 → 写入 vars[as]（"1"/"0"），用于条件分支
+    'fail', // 显式失败：把插值后的 message 作为步骤错误抛出（含诊断信息）
   ]),
   when: z.string().optional(), // 步骤级条件：不满足则跳过这一步（同节点级 when 语法）
   url: z.string().optional(),
@@ -35,6 +36,7 @@ export const browserStepSchema = z.object({
   expect: z.string().optional(), // download：期望的文件名（站点给的 suggestedFilename），不符即失败
   label: z.string().optional(), // 报告里显示的名字
   timeout: z.number().positive().optional(), // 单步超时（毫秒）
+  message: z.string().optional(), // fail 步骤的错误消息（支持 {{var}} 插值）
 });
 
 // 一个节点：id 稳定、type 决定执行器、config 交给对应 handler。
@@ -151,14 +153,30 @@ export function interpolate<T>(value: T, vars: Record<string, string>): T {
  * when 条件：只支持两种够用的写法——
  *   "{{var}}"                 → 变量非空即执行
  *   "{{var}} == value"        → 相等（两边都先插值）
+ *   可用 and 连接多个条件（如 "{{a}} == 1 and {{b}} == ''"）
  * 不满足就跳过该节点（不是错误）。
  */
 export function evalWhen(when: string | undefined, vars: Record<string, string>): boolean {
   if (!when) return true;
   const expr = interpolate(when.trim(), vars);
-  const m = expr.match(/^(.*?)\s*(==|!=)\s*(.*)$/);
-  if (!m) return expr.length > 0 && expr !== 'false' && expr !== '0';
-  const left = (m[1] ?? '').trim();
-  const right = (m[3] ?? '').trim();
-  return m[2] === '==' ? left === right : left !== right;
+  // 用两边带空格的哨兵分隔，避免空字符串条件被 \s+ 吞掉后变成 "=="。
+  return expr.split(' and ').every((raw) => {
+    const clause = raw.trim();
+    const m = clause.match(/^(.*?)\s*(==|!=)\s*(.*)$/);
+    if (!m) return clause.length > 0 && clause !== 'false' && clause !== '0';
+    const left = stripQuotes((m[1] ?? '').trim());
+    const right = stripQuotes((m[3] ?? '').trim());
+    return m[2] === '==' ? left === right : left !== right;
+  });
+}
+
+/** 条件里的字面量允许写成 'x' / "x"；去掉成对引号后 'x' 才等于 x、'' 才等于空串。 */
+function stripQuotes(text: string): string {
+  if (
+    text.length >= 2 &&
+    ((text[0] === "'" && text.at(-1) === "'") || (text[0] === '"' && text.at(-1) === '"'))
+  ) {
+    return text.slice(1, -1);
+  }
+  return text;
 }

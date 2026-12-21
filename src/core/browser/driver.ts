@@ -9,6 +9,7 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { external } from '../errors/index.js';
 import type { ModeSource } from './mode.js';
 import type { BrowserStep } from './schema.js';
+import { evalWhen } from './schema.js';
 
 export interface DriverOptions {
   sessionDir?: string;
@@ -261,6 +262,10 @@ async function runStep(
       if (step.as) vars[step.as] = found ? '1' : '0';
       return `${step.selector} → ${found ? '存在' : '不存在'}${step.as ? ` (${step.as}=${found ? '1' : '0'})` : ''}`;
     }
+    case 'fail': {
+      // 步骤级 when 已由 evalStepWhen 判定；命中就把消息作为可读错误终止流程。
+      throw external(step.message ?? 'fail 步骤未提供 message');
+    }
   }
 }
 
@@ -268,13 +273,9 @@ function requireSelector(step: BrowserStep): asserts step is BrowserStep & { sel
   if (!step.selector) throw external(`${step.action} 步骤缺 selector`);
 }
 
-/** 步骤级 when 与节点级同语法；插值后判断非空/相等。 */
+/** 步骤级 when：先把未定义变量替换成空串（保持原语义），再用节点级同一套条件解析。 */
 function evalStepWhen(step: BrowserStep, vars: Record<string, string>): boolean {
   if (!step.when) return true;
-  const expr = step.when.trim().replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_m, k: string) => vars[k] ?? '');
-  const m = expr.match(/^(.*?)\s*(==|!=)\s*(.*)$/);
-  if (!m) return expr.length > 0 && expr !== 'false' && expr !== '0';
-  const left = (m[1] ?? '').trim();
-  const right = (m[3] ?? '').trim();
-  return m[2] === '==' ? left === right : left !== right;
+  const resolved = step.when.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_m, k: string) => vars[k] ?? '');
+  return evalWhen(resolved, vars);
 }

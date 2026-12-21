@@ -43,6 +43,7 @@
 | `select` | `selector`, `value` | 下拉选择 |
 | `text` | `selector`, 可选 `as` | 读文本进变量 |
 | `probe` | `selector`, 可选 `as` | 探测元素存在 → 变量写 `1`/`0`，配 `when` 做分支 |
+| `fail` | 可选 `message` | 显式失败：把 `message` 作为可读错误终止流程（如缺少登录邮箱时快速报错） |
 | `download` | `selector`, `path`；可选 `expect` | 点击并等真实 download 事件存到 `path`；`expect` 是期望文件名，不符即失败 |
 | `snapshot` / `screenshot` | `path`（截图） | 记录页面快照 / 截图 |
 
@@ -51,6 +52,9 @@
 
 流程 `vars` 里的值如果恰好写成 `$ENV:NAME`，运行期取同名环境变量（未设置 → 空串）：
 内置流程用它引用账号等个人信息，仓库里只留引用不留值。
+`when` 可以用 `and` 连接条件，字面量支持成对引号：`"{{needsLogin}} == 1 and {{email}} == ''"`。
+未登录需要邮箱而变量为空时，内置 rivexport 工作流用 `fail` 步骤直接终止并提示配置
+`RIVEXPORT_EMAIL`，不再空填表单后耗到节点超时。
 
 `download` 的 `expect` 用来区分「点了对的按钮」与「下载事件成功但内容是别人的」：
 站点常有历史任务行，旧行的下载按钮同样可点；文件名不符时会在落盘前失败并清掉目标文件。

@@ -237,13 +237,24 @@ test('执行器：浏览器节点失败会把步骤摘要带出来并中止', as
   assert.match(r.nodes[0].output, /✘ click — #no/);
 });
 
+test('render：浏览器节点的全部步骤都展示，不截断到 12 行', () => {
+  const output = ['[wf] ok', ...Array.from({ length: 14 }, (_, i) => `  ✔ step-${i}`)].join('\n');
+  const text = render({
+    op: 'run',
+    ok: true,
+    flow: 'demo',
+    nodes: [{ id: 'b', type: 'browser', title: 'wf', resource: 'wf', status: 'ok', durationMs: 1, output }],
+  });
+  assert.match(text, /step-13/);
+});
+
 test('资源清单：脚本只列可运行的长脚本，浏览器列出内置工作流', () => {
   const res = resources();
   assert.ok(res.scripts.some((s) => s.name === 'sync-nx-skills'));
   assert.ok(res.scripts.some((s) => s.name === 'rivexport-build'));
   assert.ok(res.scripts.some((s) => s.name === 'rivexport-check'));
   assert.ok(!res.scripts.some((s) => s.name.endsWith('.shared')));
-  assert.ok(res.browsers.some((b) => b.name === 'rivexport-convert' && b.stepCount === 9));
+  assert.ok(res.browsers.some((b) => b.name === 'rivexport-convert' && b.stepCount === 10));
   assert.ok(res.browsers.some((b) => b.name === 'rivexport-dispatch'));
 });
 
