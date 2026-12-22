@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { badInput } from '../../core/errors/index.js';
-import { scripts } from '../../core/script/service.js';
+import { readParams, scripts } from '../../core/script/service.js';
+import type { ScriptParam } from '../../core/script/params.js';
 import { listWorkflows, loadWorkflow } from '../../core/browser/workflows.js';
 import { parseBrowserConfig } from '../../core/browser/schema.js';
 import { executeOrchestration, type OrchestrationResult } from '../../core/orchestrate/executor.js';
@@ -25,6 +26,8 @@ export interface ScriptResource {
   name: string;
   description: string;
   usage: string;
+  /** 脚本源码里声明的 @param 参数，编排节点配置按它渲染表单控件 */
+  params: ScriptParam[];
 }
 
 export interface BrowserResource {
@@ -33,6 +36,8 @@ export interface BrowserResource {
   description: string;
   nodeCount: number;
   stepCount: number;
+  /** 工作流声明的 vars（含默认值），编排节点按它渲染变量覆盖表单 */
+  vars: Record<string, string>;
 }
 
 export interface Resources {
@@ -84,15 +89,25 @@ function readBodyText(ref: Ref): string {
 export function resources(): Resources {
   const scriptItems = scripts()
     .filter((s) => s.kind === 'long')
-    .map((s) => ({ name: s.name, description: s.description, usage: s.usage }));
+    .map((s) => {
+      let params: ScriptParam[] = [];
+      try {
+        params = readParams(s.name);
+      } catch {
+        // 坏脚本/不可编辑的内置脚本：资源仍可列出，只是没有参数表单
+      }
+      return { name: s.name, description: s.description, usage: s.usage, params };
+    });
 
   const browsers: BrowserResource[] = listWorkflows().map((w) => {
     let nodeCount = 0;
     let stepCount = 0;
     let description = '';
+    let vars: Record<string, string> = {};
     try {
       const { workflow } = loadWorkflow({ name: w.name });
       description = workflow.description ?? '';
+      vars = workflow.vars;
       nodeCount = workflow.nodes.length;
       for (const n of workflow.nodes) {
         if (n.type !== 'browser') continue;
@@ -105,7 +120,7 @@ export function resources(): Resources {
     } catch {
       // 同上：资源清单尽量列出，坏掉的在 description 留空
     }
-    return { name: w.name, format: w.format, description, nodeCount, stepCount };
+    return { name: w.name, format: w.format, description, nodeCount, stepCount, vars };
   });
 
   return { scripts: scriptItems, browsers };

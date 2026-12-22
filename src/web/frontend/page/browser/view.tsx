@@ -4,13 +4,15 @@
 // - show：原文（YAML/JSON）与元信息
 // - dry：插值后的步骤预览（不启动浏览器）
 // - run：真跑，结果按节点/步骤顺序贴回看板（需要放宽超时，见 RUN_TIMEOUT_MS）
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Empty, Popconfirm, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
 import { InfoCircleOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import { CliHints } from '../../components/CliHints.js';
 import { useStore } from '../../store.js';
 import { StepCard } from './step-card.js';
 import { NODE_LABEL } from './step-meta.js';
+import { VarForm } from './vars-form.js';
+import { setTokens } from './vars-form-model.js';
 import type { DispatchResult, ModeInfo, WorkflowSummary } from '../../../../modules/browser/service.js';
 
 type ShowRes = Extract<DispatchResult, { op: 'show' }>;
@@ -41,6 +43,9 @@ function errMsg(e: unknown): string {
   return String((e as { message?: string })?.message || e);
 }
 
+/** 稳定空对象：换流程时表单值派生自它，避免每次渲染生成新引用触发无谓的 dry effect。 */
+const EMPTY_VARS: Record<string, string> = {};
+
 export default function BrowserView() {
   const { client, ui, patchUi } = useStore();
   const [items, setItems] = useState<WorkflowSummary[]>([]);
@@ -48,6 +53,10 @@ export default function BrowserView() {
   const [sel, setSel] = useState<string | null>(null);
   const [show, setShow] = useState<ShowRes | null>(null);
   const [dry, setDry] = useState<DryRes | null>(null);
+  const [varState, setVarState] = useState<{ sel: string | null; values: Record<string, string> }>({
+    sel: null,
+    values: {},
+  });
   const [runRes, setRunRes] = useState<RunRes | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,6 +66,16 @@ export default function BrowserView() {
   // 「跟随默认」= 不带 headless 参数，交给服务端（env / 流程）决定。
   const modeOverride =
     ui.browserMode === 'auto' ? undefined : ui.browserMode === 'headless';
+
+  // 表单草稿按流程隔离：换了流程就是另一份空表单，不会把旧流程的变量带过去。
+  const declaredVars = show?.workflow?.vars ?? {};
+  const varValues = varState.sel === sel ? varState.values : EMPTY_VARS;
+  const setArgs = useMemo(() => setTokens(varValues), [varValues]);
+  const setVarValue = (name: string, value: string) =>
+    setVarState((prev) => ({
+      sel,
+      values: { ...(prev.sel === sel ? prev.values : {}), [name]: value },
+    }));
 
   const loadList = useCallback(async () => {
     const res = await client['browser.run']({ op: 'list' });
@@ -81,14 +100,10 @@ export default function BrowserView() {
     setLoading(true);
     setErr('');
     setRunRes(null);
-    Promise.all([
-      client['browser.run']({ op: 'show', name: sel }),
-      client['browser.run']({ op: 'dry', name: sel, headless: modeOverride }),
-    ])
-      .then(([showRes, dryRes]) => {
-        if (!alive) return;
-        setShow(showRes.op === 'show' ? showRes : null);
-        setDry(dryRes.op === 'dry' ? dryRes : null);
+    setDry(null);
+    client['browser.run']({ op: 'show', name: sel })
+      .then((showRes) => {
+        if (alive) setShow(showRes.op === 'show' ? showRes : null);
       })
       .catch((e) => {
         if (alive) setErr(errMsg(e));
@@ -99,7 +114,34 @@ export default function BrowserView() {
     return () => {
       alive = false;
     };
-  }, [client, sel, nonce, modeOverride]);
+  }, [client, sel, nonce]);
+
+  // 预演（dry）：换流程 / 刷新 / 切模式立即拉一次；表单变量变了才防抖重算，
+  // 避免逐字输入把请求打爆。
+  const lastDryRef = useRef<{ trigger: string; sig: string }>({ trigger: '', sig: '' });
+  useEffect(() => {
+    if (!sel) return;
+    const trigger = `${sel}|${nonce}|${String(modeOverride)}`;
+    const sig = setArgs.join('\n');
+    const prev = lastDryRef.current;
+    const triggerChanged = prev.trigger !== trigger;
+    if (!triggerChanged && prev.sig === sig) return;
+    lastDryRef.current = { trigger, sig };
+    let alive = true;
+    const timer = setTimeout(() => {
+      client['browser.run']({ op: 'dry', name: sel, headless: modeOverride, set: setArgs })
+        .then((r) => {
+          if (alive && r.op === 'dry') setDry(r);
+        })
+        .catch((e) => {
+          if (alive) setErr(errMsg(e));
+        });
+    }, triggerChanged ? 0 : 350);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [client, sel, nonce, modeOverride, setArgs]);
 
   const run = async () => {
     if (!sel) return;
@@ -108,7 +150,7 @@ export default function BrowserView() {
     setRunRes(null);
     try {
       const res = await client['browser.run'](
-        { op: 'run', name: sel, headless: modeOverride },
+        { op: 'run', name: sel, headless: modeOverride, set: setArgs },
         { timeoutMs: RUN_TIMEOUT_MS },
       );
       if (res.op === 'run') setRunRes(res);
@@ -234,16 +276,13 @@ export default function BrowserView() {
         {!loading && dry && (
           <div className="bw-board">
             {current?.description && <div className="bw-desc">{current.description}</div>}
-            {Object.keys(dry.vars).length > 0 && (
-              <div className="bw-vars">
+            <div className="bw-vars-form-wrap">
+              <div className="bw-vars-head">
                 <span className="bw-k">vars</span>
-                {Object.entries(dry.vars).map(([k, v]) => (
-                  <Tag key={k} className="bw-var">
-                    {k}: {v}
-                  </Tag>
-                ))}
+                <span className="muted">填值即可覆盖流程默认值，留空用默认</span>
               </div>
-            )}
+              <VarForm vars={declaredVars} values={varValues} onValue={setVarValue} />
+            </div>
             {runRes && (
               <Alert
                 type={runRes.ok ? 'success' : 'error'}

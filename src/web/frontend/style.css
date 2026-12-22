@@ -636,7 +636,14 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 
 /* ---- 脚本参数表单（@param 声明 → 控件） ---- */
 .script-params { border-bottom: var(--border); }
-.param-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 16px; padding: 8px 12px 4px; }
+.script-form-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px 0; font-size: 11px; }
+.script-form-title { font-weight: 600; }
+.param-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; padding: 8px 12px 10px; }
+.param-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.param-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 12px; }
+.param-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.param-default { font-size: 10px; white-space: nowrap; }
+.param-desc { font-size: 11px; line-height: 15px; }
 .param-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .param-name { flex: 0 0 auto; min-width: 96px; opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; }
 .param-desc { flex: 0 0 auto; font-size: 11px; opacity: 0.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
@@ -691,6 +698,23 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
   background: var(--soft);
 }
 .bw-var { margin: 0; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-vars-form-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: var(--border);
+  border-radius: 4px;
+  background: var(--soft);
+}
+.bw-vars-head { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.bw-var-form { display: flex; flex-direction: column; gap: 6px; }
+.bw-var-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; }
+.bw-var-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 11px; }
+.bw-var-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-var-row input[type='checkbox'] { width: 16px; height: 16px; accent-color: #1677ff; }
+.bw-var-custom { display: flex; flex-wrap: wrap; gap: 6px; }
+.bw-var-custom .ant-input { flex: 1 1 140px; min-width: 0; }
 
 .bw-node { border: var(--border); border-radius: 4px; padding: 10px; background: var(--paper); }
 .bw-node.is-skipped { opacity: 0.6; }
@@ -961,6 +985,12 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .oc-run-kv { font-size: 11px; overflow-wrap: anywhere; }
 .oc-pos-row { display: flex; gap: 4px; }
 .oc-var-refs { display: flex; flex-wrap: wrap; gap: 4px; }
+.oc-param-grid { display: flex; flex-direction: column; gap: 8px; }
+.oc-param-label { display: flex; align-items: baseline; gap: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.oc-param-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; min-height: 24px; }
+.oc-extra-rows { display: flex; flex-direction: column; gap: 4px; }
+.oc-kv-row { display: flex; align-items: center; gap: 4px; }
+.oc-kv-row .semi-input-wrapper { flex: 1 1 0; min-width: 0; }
 .oc-var-ref { cursor: pointer; }
 .oc-node.is-activated { border-color: #4d53e8; }
 /* Semi UI 卡片头部在窄栏里换行 */

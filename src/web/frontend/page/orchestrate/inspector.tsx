@@ -6,13 +6,21 @@
 //   - 增加「输出变量」声明与「可用变量」列表：上游节点输出变量 / 流程变量 / 内置变量
 //     点一下就能插入当前节点的参数或浏览器 vars，实现节点间参数与变量传递；
 //   - 节点 key 由父组件按 node.id 传入 → 切节点即重挂载，输入框草稿不会串到别的节点。
-import { useState } from 'react';
-import { Button, Empty, Input, InputNumber, Popconfirm, Select, Tag, TextArea, Tooltip } from '@douyinfe/semi-ui';
-import { Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Empty, Input, InputNumber, Popconfirm, Select, Switch, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { Plus, Trash2 } from 'lucide-react';
 import type { Orchestration, OrchestrationNode } from '../../../../core/orchestrate/schema.js';
 import { availableVarsFor, type VarRef } from '../../../../core/orchestrate/graph.js';
 import type { Resources } from '../../../../modules/orchestrate/service.js';
-import { errMsg } from './shared.js';
+import {
+  boolLikeCheck,
+  buildNodeArgs,
+  isBoolLike,
+  mergeBrowserVars,
+  parseNodeArgs,
+  splitBrowserVars,
+  type ExtraArg,
+} from './node-form.js';
 
 interface Props {
   node: OrchestrationNode;
@@ -61,6 +69,61 @@ export function NodeInspector({ node, flow, resources, onChange, onRemove }: Pro
   );
 }
 
+function ExtraRows({
+  rows,
+  onChange,
+  namePlaceholder,
+  valuePlaceholder,
+  addLabel,
+}: {
+  rows: ExtraArg[];
+  onChange: (rows: ExtraArg[]) => void;
+  namePlaceholder: string;
+  valuePlaceholder: string;
+  addLabel: string;
+}) {
+  const patch = (i: number, p: Partial<ExtraArg>) =>
+    onChange(rows.map((r, idx) => (idx === i ? { ...r, ...p } : r)));
+  return (
+    <div className="oc-extra-rows">
+      {rows.map((row, i) => (
+        <div className="oc-kv-row" key={i}>
+          <Input
+            size="small"
+            className="mono"
+            value={row.name}
+            placeholder={namePlaceholder}
+            onChange={(v) => patch(i, { name: v })}
+            aria-label={`${addLabel} 名称 ${i + 1}`}
+          />
+          <Input
+            size="small"
+            value={row.value}
+            placeholder={valuePlaceholder}
+            onChange={(v) => patch(i, { value: v })}
+            aria-label={`${addLabel} 值 ${i + 1}`}
+          />
+          <Button
+            size="small"
+            theme="borderless"
+            icon={<Trash2 size={14} />}
+            onClick={() => onChange(rows.filter((_, idx) => idx !== i))}
+            aria-label={`删除${addLabel} ${i + 1}`}
+          />
+        </div>
+      ))}
+      <Button
+        size="small"
+        theme="borderless"
+        icon={<Plus size={14} />}
+        onClick={() => onChange([...rows, { name: '', value: '' }])}
+      >
+        {addLabel}
+      </Button>
+    </div>
+  );
+}
+
 function ScriptFields({
   node,
   resources,
@@ -70,6 +133,33 @@ function ScriptFields({
   resources: Resources;
   onChange: Props['onChange'];
 }) {
+  const resource = resources.scripts.find((s) => s.name === node.config.script);
+  const params = resource?.params ?? [];
+  const parsed = useMemo(() => parseNodeArgs(params, node.config.args), [params, node.config.args]);
+  const [extras, setExtras] = useState<ExtraArg[]>(parsed.extras);
+  const emitted = useRef<string | null>(null);
+
+  // 外部改写 args（如点「可用变量」追加 token）时，额外参数行跟着同步；
+  // 自己 commit 回来的 args 不重置，否则刚点「添加参数」的空行会被立刻吞掉。
+  useEffect(() => {
+    const sig = JSON.stringify(node.config.args);
+    if (emitted.current === sig) {
+      emitted.current = null;
+      return;
+    }
+    setExtras(parseNodeArgs(params, node.config.args).extras);
+  }, [params, node.config.args]);
+
+  const commit = (values: Record<string, string>, nextExtras: ExtraArg[]) => {
+    const nextArgs = buildNodeArgs(params, values, nextExtras);
+    emitted.current = JSON.stringify(nextArgs);
+    setExtras(nextExtras);
+    onChange({ config: { ...node.config, args: nextArgs } });
+  };
+
+  const setValue = (name: string, value: string) =>
+    commit({ ...parsed.values, [name]: value }, extras);
+
   return (
     <>
       <div className="oc-field">
@@ -79,23 +169,77 @@ function ScriptFields({
           style={{ width: '100%' }}
           value={node.config.script}
           optionList={resources.scripts.map((s) => ({ value: s.name, label: s.name }))}
-          onChange={(v) => onChange({ config: { ...node.config, script: String(v) } })}
+          onChange={(v) =>
+            onChange({
+              config: { ...node.config, script: String(v), args: [] },
+            })
+          }
         />
       </div>
       <div className="oc-field">
-        <span className="muted">参数（每行一个 token）</span>
-        <TextArea
-          rows={3}
-          aria-label="脚本参数"
-          value={node.config.args.join('\n')}
-          onChange={(v) =>
-            onChange({
-              config: {
-                ...node.config,
-                args: v.split('\n').map((s) => s.trim()).filter(Boolean),
-              },
-            })
-          }
+        <span className="muted">参数</span>
+        {params.length > 0 ? (
+          <div className="oc-param-grid">
+            {params.map((p) => {
+              const v = parsed.values[p.name] ?? '';
+              const title = `${p.name}${p.desc ? ' · ' + p.desc : ''}`;
+              return (
+                <label key={p.name} className="oc-field" title={title}>
+                  <span className="oc-param-label">
+                    <span className="mono">{p.name}</span>
+                    {p.desc && <span className="muted"> · {p.desc}</span>}
+                  </span>
+                  {p.type === 'boolean' ? (
+                    <Switch
+                      size="small"
+                      checked={v === 'true'}
+                      aria-label={p.name}
+                      onChange={(checked) => setValue(p.name, checked ? 'true' : 'false')}
+                    />
+                  ) : p.type === 'select' ? (
+                    <Select
+                      size="small"
+                      style={{ width: '100%' }}
+                      value={v || undefined}
+                      placeholder={p.default || '未设置'}
+                      optionList={(p.options ?? []).map((o) => ({ value: o, label: o }))}
+                      onChange={(nv) => setValue(p.name, String(nv ?? ''))}
+                      aria-label={p.name}
+                    />
+                  ) : p.type === 'number' ? (
+                    <InputNumber
+                      size="small"
+                      style={{ width: '100%' }}
+                      value={v === '' ? undefined : Number(v)}
+                      placeholder={p.default || '未设置'}
+                      onChange={(nv) => setValue(p.name, nv === undefined || nv === null ? '' : String(nv))}
+                      aria-label={p.name}
+                    />
+                  ) : (
+                    <Input
+                      size="small"
+                      value={v}
+                      placeholder={p.default || '未设置'}
+                      onChange={(nv) => setValue(p.name, nv)}
+                      aria-label={p.name}
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="muted oc-hit">该脚本没有声明 @param 参数；可在下方添加额外参数。</div>
+        )}
+      </div>
+      <div className="oc-field">
+        <span className="muted">额外参数</span>
+        <ExtraRows
+          rows={extras}
+          onChange={(next) => commit(parsed.values, next)}
+          namePlaceholder="参数名（可留空）"
+          valuePlaceholder="值"
+          addLabel="添加参数"
         />
       </div>
       <div className="oc-field">
@@ -107,7 +251,7 @@ function ScriptFields({
           onChange={(v) => onChange({ config: { ...node.config, panel: v || undefined } })}
         />
       </div>
-      <div className="muted oc-hit">引用上游变量：在参数里写 {'{{n1.token}}'}；下面「可用变量」可一键插入。</div>
+      <div className="muted oc-hit">引用上游变量：在参数值里直接写 {'{{n1.token}}'}；下面「可用变量」可一键插入。</div>
     </>
   );
 }
@@ -121,8 +265,30 @@ function BrowserFields({
   resources: Resources;
   onChange: Props['onChange'];
 }) {
-  const [varsDraft, setVarsDraft] = useState(() => JSON.stringify(node.config.vars, null, 2));
-  const [varsErr, setVarsErr] = useState('');
+  const resource = resources.browsers.find((b) => b.name === node.config.workflow);
+  const declared = resource?.vars ?? {};
+  const parsed = useMemo(() => splitBrowserVars(declared, node.config.vars), [declared, node.config.vars]);
+  const [extras, setExtras] = useState<ExtraArg[]>(parsed.extras);
+  const emitted = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sig = JSON.stringify(node.config.vars);
+    if (emitted.current === sig) {
+      emitted.current = null;
+      return;
+    }
+    setExtras(splitBrowserVars(declared, node.config.vars).extras);
+  }, [declared, node.config.vars]);
+
+  const commit = (values: Record<string, string>, nextExtras: ExtraArg[]) => {
+    const nextVars = mergeBrowserVars(declared, values, nextExtras);
+    emitted.current = JSON.stringify(nextVars);
+    setExtras(nextExtras);
+    onChange({ config: { ...node.config, vars: nextVars } });
+  };
+
+  const setValue = (key: string, value: string) =>
+    commit({ ...parsed.values, [key]: value }, extras);
 
   return (
     <>
@@ -133,29 +299,62 @@ function BrowserFields({
           style={{ width: '100%' }}
           value={node.config.workflow}
           optionList={resources.browsers.map((b) => ({ value: b.name, label: b.name }))}
-          onChange={(v) => onChange({ config: { ...node.config, workflow: String(v) } })}
+          onChange={(v) =>
+            onChange({
+              config: { ...node.config, workflow: String(v), vars: {} },
+            })
+          }
         />
       </div>
       <div className="oc-field">
-        <span className="muted">变量覆盖（JSON）</span>
-        <TextArea
-          rows={4}
-          className="mono"
-          aria-label="浏览器变量覆盖"
-          value={varsDraft}
-          onChange={(v) => {
-            setVarsDraft(v);
-            try {
-              const parsed = JSON.parse(v || '{}') as unknown;
-              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('需要一个对象');
-              setVarsErr('');
-              onChange({ config: { ...node.config, vars: parsed as Record<string, string> } });
-            } catch (error) {
-              setVarsErr(errMsg(error));
-            }
-          }}
+        <span className="muted">变量覆盖</span>
+        {Object.keys(declared).length > 0 ? (
+          <div className="oc-param-grid">
+            {Object.entries(declared).map(([key, def]) => {
+              const current = parsed.values[key] ?? '';
+              if (isBoolLike(def)) {
+                const checked = current !== '' ? boolLikeCheck(current) : boolLikeCheck(def);
+                return (
+                  <label key={key} className="oc-param-label-row" title={`${key}（默认 ${def || '空'}）`}>
+                    <span className="mono">{key}</span>
+                    <Switch
+                      size="small"
+                      checked={checked}
+                      aria-label={key}
+                      onChange={(c) => setValue(key, c ? '1' : '0')}
+                    />
+                  </label>
+                );
+              }
+              return (
+                <label key={key} className="oc-field" title={`${key}（默认 ${def || '空'}）`}>
+                  <span className="oc-param-label mono">{key}</span>
+                  <Input
+                    size="small"
+                    value={current}
+                    placeholder={def || '（留空用默认）'}
+                    onChange={(v) => setValue(key, v)}
+                    aria-label={key}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="muted oc-hit">
+            {resource ? '该工作流没有声明 vars；可在下方添加额外变量。' : '选择工作流后显示声明的变量。'}
+          </div>
+        )}
+      </div>
+      <div className="oc-field">
+        <span className="muted">额外变量</span>
+        <ExtraRows
+          rows={extras}
+          onChange={(next) => commit(parsed.values, next)}
+          namePlaceholder="变量名"
+          valuePlaceholder="值"
+          addLabel="添加变量"
         />
-        {varsErr && <span className="bad">{varsErr}</span>}
       </div>
       <div className="oc-field">
         <span className="muted">运行模式</span>
@@ -180,20 +379,55 @@ function BrowserFields({
 }
 
 function OutputsField({ node, onChange }: { node: OrchestrationNode; onChange: Props['onChange'] }) {
+  const [rows, setRows] = useState<string[]>(() => node.outputs ?? []);
+  const emitted = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sig = JSON.stringify(node.outputs ?? []);
+    if (emitted.current === sig) {
+      emitted.current = null;
+      return;
+    }
+    setRows(node.outputs ?? []);
+  }, [node.outputs]);
+
+  const commit = (next: string[]) => {
+    setRows(next);
+    const clean = next.map((s) => s.trim()).filter(Boolean);
+    emitted.current = JSON.stringify(clean);
+    onChange({ outputs: clean.length ? clean : undefined });
+  };
+
   return (
     <div className="oc-field">
-      <span className="muted">输出变量（每行一个）</span>
-      <TextArea
-        rows={2}
-        className="mono"
-        aria-label="输出变量"
-        placeholder="token&#10;url"
-        value={(node.outputs ?? []).join('\n')}
-        onChange={(v) => {
-          const outputs = v.split('\n').map((s) => s.trim()).filter(Boolean);
-          onChange({ outputs: outputs.length ? outputs : undefined });
-        }}
-      />
+      <span className="muted">输出变量</span>
+      {rows.map((name, i) => (
+        <div className="oc-kv-row" key={i}>
+          <Input
+            size="small"
+            className="mono"
+            value={name}
+            placeholder="变量名，如 token / url"
+            onChange={(v) => commit(rows.map((r, idx) => (idx === i ? v : r)))}
+            aria-label={`输出变量 ${i + 1}`}
+          />
+          <Button
+            size="small"
+            theme="borderless"
+            icon={<Trash2 size={14} />}
+            onClick={() => commit(rows.filter((_, idx) => idx !== i))}
+            aria-label={`删除输出变量 ${i + 1}`}
+          />
+        </div>
+      ))}
+      <Button
+        size="small"
+        theme="borderless"
+        icon={<Plus size={14} />}
+        onClick={() => commit([...rows, ''])}
+      >
+        添加输出变量
+      </Button>
       <span className="muted oc-hit">
         脚本取 stdout 的 key=value / JSON 键；浏览器取工作流变量袋同名变量；output 始终是完整输出。
       </span>
