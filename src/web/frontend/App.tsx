@@ -10,8 +10,8 @@
 // 图标用 lucide-react（开源 SVG）：收起成轨道时，只剩图标也必须一眼认得出页面。
 import { Suspense, useEffect, useRef } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { PanelLeftClose, PanelLeftOpen, RefreshCw } from 'lucide-react';
 import { VIEWS } from './registry.js';
+import { Icon } from './icons/index.js';
 import { useStore } from './store.js';
 import { ErrorBoundary } from './components/ui.jsx';
 
@@ -114,25 +114,26 @@ export default function App() {
             aria-pressed={!ui.sideOpen}
             onClick={() => patchUi({ sideOpen: !ui.sideOpen })}
           >
-            {ui.sideOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+            {ui.sideOpen ? <Icon name="panel-close" size={15} /> : <Icon name="panel-open" size={15} />}
           </button>
         </div>
 
         <nav className="side-nav">
           <div className="side-group">工作台</div>
           {navViews.map((v) => {
-            const Icon = v.icon;
             const active = current && current.id === v.id;
             return (
               <button
                 key={v.id}
                 className={'nav-item' + (active ? ' active' : '')}
-                onClick={() => patchUi({ view: v.id })}
+                onClick={() =>
+                  patchUi((u) => (u.view === v.id ? {} : { view: v.id, lastView: u.view }))
+                }
                 aria-current={active ? 'page' : undefined}
                 title={ui.sideOpen ? undefined : v.title}
                 aria-label={v.title}
               >
-                <Icon className="nav-icon" size={16} strokeWidth={1.9} />
+                <Icon name={v.icon} size={16} className="nav-icon" />
                 <span className="nav-label">{v.title}</span>
               </button>
             );
@@ -144,6 +145,20 @@ export default function App() {
           <span className={'dot ' + (online ? 'dot-ok' : 'dot-bad')} />
           <span className="mono side-foot-text">{online ? 'serve 在线' : 'serve 离线'}</span>
           <span className="ver-tag side-foot-ver">{boot ? `v${boot.app.version}` : ''}</span>
+          <button
+            type="button"
+            className={'icon-btn side-settings-btn' + (current?.id === 'settings' ? ' active' : '')}
+            title="设置（低频配置与数据目录）"
+            aria-label="设置"
+            aria-pressed={current?.id === 'settings'}
+            onClick={() =>
+              patchUi((u) =>
+                u.view === 'settings' ? {} : { view: 'settings', lastView: u.view },
+              )
+            }
+          >
+            <Icon name="action-settings" size={14} />
+          </button>
         </div>
 
         <div
@@ -168,11 +183,9 @@ export default function App() {
       </aside>
 
       <div className="shell-main">
+        {/* 顶栏只留一个刷新入口，不放页面大字标题与功能小字介绍：
+            内容优先，页面标题已经由左侧导航的选中态表明。 */}
         <header className="topbar">
-          <div className="topbar-text">
-            <div className="topbar-title">{current ? current.title : '未注册视图'}</div>
-            <div className="topbar-hint">{current ? current.hint : '在 registry.ts 登记一个视图'}</div>
-          </div>
           <div className="topbar-actions">
             <button
               type="button"
@@ -181,7 +194,7 @@ export default function App() {
               aria-label="刷新状态"
               onClick={() => refreshBoot().catch(() => {})}
             >
-              <RefreshCw size={15} />
+              <Icon name="action-refresh" size={15} />
             </button>
           </div>
         </header>

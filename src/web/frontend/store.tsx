@@ -35,6 +35,8 @@ export interface BootData {
 // 只持久化「选择」，不持久化「数据」——数据永远从 /api 拉，避免陈旧缓存。
 interface UiState {
   view: string;
+  /** 上一个视图：设置页这类二级入口「返回」回到进入前的位置（栈深一层） */
+  lastView: string;
   /** 侧栏展开时的宽度（px）：拖拽改的是它；收起时按 MIN_W 渲染图标轨道 */
   sideWidth: number;
   /** 侧栏是否展开（false = 图标轨道，只留 SVG 与 tooltip） */
@@ -52,6 +54,7 @@ const DEFAULT_SIDE = 232;
 
 const DEFAULT_UI: UiState = {
   view: 'create',
+  lastView: 'create',
   sideWidth: DEFAULT_SIDE,
   sideOpen: true,
   browserMode: 'auto',

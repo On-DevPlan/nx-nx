@@ -49,6 +49,9 @@ export default defineAction({
       type: 'boolean',
       hint: '无头模式：不弹窗口，覆盖 env 与流程设置',
     },
+    q: { type: 'string', hint: 'list：按名字 / 描述过滤' },
+    cursor: { type: 'string', hint: 'list：上一页返回的 nextCursor' },
+    limit: { type: 'number', hint: 'list：每页条数（不传 = 全部）' },
   },
 })(
   (ctx) => {
@@ -68,6 +71,9 @@ export default defineAction({
       url: ctx.url,
       out: ctx.out,
       session: ctx.session,
+      q: ctx.q,
+      cursor: ctx.cursor,
+      limit: ctx.limit,
     });
   },
   (r) => service.render(r),

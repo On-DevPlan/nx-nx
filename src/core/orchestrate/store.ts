@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { badInput, notFound } from '../errors/index.js';
+import { badInput, conflict, notFound } from '../errors/index.js';
+import { dropTrashRecord, latestTrash, putInTrash, readTrash, type TrashRecord } from '../trash.js';
 import { assertFlowName, parseOrchestration, type Orchestration } from './schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -132,18 +133,58 @@ export function saveOrchestration(name: unknown, input: unknown): { flow: Orches
   return { flow, path };
 }
 
-export function removeOrchestration(name: unknown): { name: string; path: string } {
+/** 回收箱里的编排快照：恢复时按原样写回 orchestrations/<name>.json。 */
+export interface OrchestrationTrashPayload {
+  text: string;
+}
+
+export function removeOrchestration(name: unknown): {
+  name: string;
+  path: string;
+  trashId: string;
+  trash: string;
+} {
   const safe = assertFlowName(name);
   const path = fileOf(safe);
   if (existsSync(path)) {
+    const text = readFileSync(path, 'utf8');
+    const trash = putInTrash<OrchestrationTrashPayload>('orchestrations', safe, { text });
     rmSync(path);
-    return { name: safe, path };
+    return { name: safe, path, trashId: trash.id, trash: trash.path };
   }
   const builtinPath = join(casesDir(), safe + '.json');
   if (existsSync(builtinPath)) {
     throw badInput(`内置案例不可删除: ${safe}（可另存为其他名字后再改）`);
   }
   throw notFound(`编排不存在: ${safe}`);
+}
+
+/** 从回收箱恢复编排（按 trash id 或名字取最近一条）；目标已存在则拒绝。 */
+export function restoreOrchestration(ref: { trash?: string; name?: unknown }): {
+  name: string;
+  path: string;
+  trash: string;
+} {
+  let hit: { record: TrashRecord<OrchestrationTrashPayload>; path: string } | null = null;
+  if (ref.trash) {
+    hit = readTrash<OrchestrationTrashPayload>('orchestrations', ref.trash);
+  } else if (ref.name !== undefined) {
+    const safe = assertFlowName(ref.name);
+    hit = latestTrash<OrchestrationTrashPayload>('orchestrations', safe);
+  } else {
+    throw badInput('恢复编排需要回收箱 id 或编排名');
+  }
+  if (!hit) throw notFound('回收箱里没有这条编排记录');
+  const safe = assertFlowName(hit.record.name);
+  const { flow } = parseOrchestration(JSON.parse(hit.record.payload.text));
+  const path = fileOf(safe);
+  if (existsSync(path)) throw conflict(`目标编排已存在，无法恢复: ${safe}`);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, hit.record.payload.text, 'utf8');
+  renameSync(tmp, path);
+  dropTrashRecord(hit.path);
+  return { name: flow.name, path, trash: hit.path };
 }
 
 /** 由正文解析（CLI --text / 面板传入 JSON）——顺带得到执行顺序。 */

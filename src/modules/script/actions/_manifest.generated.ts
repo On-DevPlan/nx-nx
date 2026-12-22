@@ -10,6 +10,7 @@ import scriptDelete from './script-delete.js';
 import scriptList from './script-list.js';
 import scriptParams from './script-params.js';
 import scriptRead from './script-read.js';
+import scriptRestore from './script-restore.js';
 import scriptRun from './script-run.js';
 import scriptRuns from './script-runs.js';
 import scriptSandbox from './script-sandbox.js';
@@ -28,6 +29,7 @@ export const ACTIONS = [
   scriptList,
   scriptParams,
   scriptRead,
+  scriptRestore,
   scriptRun,
   scriptRuns,
   scriptSandbox,
@@ -40,6 +42,7 @@ export { scriptDelete };
 export { scriptList };
 export { scriptParams };
 export { scriptRead };
+export { scriptRestore };
 export { scriptRun };
 export { scriptRuns };
 export { scriptSandbox };

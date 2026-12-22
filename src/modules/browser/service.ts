@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { badInput } from '../../core/errors/index.js';
+import { matchesQuery, paginate } from '../../core/paging.js';
 import {
   executeWorkflow,
   parseSet,
@@ -39,6 +40,12 @@ interface Ref {
   out?: string;
   /** 浏览器持久化会话名；缺省 bilibili（登录态就存在这个目录里）。 */
   session?: string;
+  /** list：关键字过滤（名字 / 描述） */
+  q?: string;
+  /** list：上一页返回的 nextCursor */
+  cursor?: string;
+  /** list：每页条数（缺省 = 全部，兼容 CLI） */
+  limit?: number;
 }
 
 export interface ModeInfo {
@@ -62,6 +69,8 @@ export type DispatchResult =
       op: 'list';
       ok: true;
       items: WorkflowSummary[];
+      total: number;
+      nextCursor?: string;
       /** 服务端默认模式（env 决定；面板拿它来标「跟随默认」跟的是什么）。 */
       defaultMode: ModeInfo;
     }
@@ -132,10 +141,14 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
     case 'list': {
       // 只解析 env / 内置默认：这是「没显式选时服务端会怎么跑」，不含具体流程的选择。
       const mode = resolveBrowserMode();
+      const all = listWorkflows().map(summarize).filter((w) => matchesQuery(ref.q, w.name, w.description));
+      const page = paginate(all, { q: ref.q, cursor: ref.cursor, limit: ref.limit });
       return {
         op: 'list',
         ok: true,
-        items: listWorkflows().map(summarize),
+        items: page.items,
+        total: page.total,
+        nextCursor: page.nextCursor,
         defaultMode: { headless: mode.headless, source: mode.source, envVar: BROWSER_HEADLESS_ENV },
       };
     }

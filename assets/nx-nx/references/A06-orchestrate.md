@@ -8,13 +8,14 @@
 
 | 场景 | 命令 |
 | --- | --- |
-| 看有哪些编排（用户编排 + 内置案例） | `nx-nx orchestrate list` |
+| 看有哪些编排（用户编排 + 内置案例） | `nx-nx orchestrate list [--q 词] [--cursor 游标] [--limit N]` |
 | 看有哪些节点资源 | `nx-nx orchestrate resources` |
 | 看流程原文 | `nx-nx orchestrate show --name <名>` |
 | 只校验结构与链路 | `nx-nx orchestrate validate --name <名>` |
 | 新建 / 覆盖保存 | `nx-nx orchestrate save --name <名> --file flow.json`（或 `--text '<JSON>'`） |
 | 运行 | `nx-nx orchestrate run --name <名>` |
-| 删除 | `nx-nx orchestrate remove --name <名>` |
+| 删除（进回收箱，可撤销） | `nx-nx orchestrate remove --name <名>` |
+| 从回收箱恢复 | `nx-nx orchestrate restore --trash <id>`（或 `--name <名>` 取最近一条） |
 
 面板「编排」页 = 同一份数据的画布：左侧编排列表 + 资源面板，中间画布，右侧节点配置。
 

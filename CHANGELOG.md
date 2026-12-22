@@ -1,5 +1,26 @@
 ## [Unreleased]
 
+### 面板 UI 基本规范落地：无渐变/无色块/线条按钮 + 列表筛选游标分页 + 回收箱可撤销
+
+- 视觉统一层（`style.css` §7）：区块只靠 1px 边框线划分，卡片/节点/浮层全部去阴影，
+  Semi UI / antd 的填充色块改为白底线条（按钮内外同色、悬浮加主题色浅阴影，标签与提示条
+  不再用彩色底）；页头去掉大字标题与功能小字介绍，只保留右侧刷新入口；首页黑白灰。
+- 新增专用图标目录 `src/web/frontend/icons/*.svg` + `Icon` 组件：导航与操作按钮改用
+  独立 SVG 文件（不再散写 inline/文字符号），拖拽/刷新/保存/运行/删除/撤回/设置等统一线框。
+- 列表通用件 `components/list.tsx`：所有列表顶部提供筛选框、中间条目带拖拽手柄（顺序落
+  localStorage）、末尾固定为「添加」入口（可新增的列表）、游标分页条；正文去掉截断，
+  容器随内容换行自适应高度。
+- 脚本 / 编排 / 浏览器工作流列表接入后端 `q` + `cursor` + `limit` 游标分页（不传 `limit`
+  保持 CLI 全量行为）；编排与脚本列表的拖拽排序与筛选走同一套组件。
+- 删除改为可撤销：`script.delete` / `orchestrate remove` 把内容移入数据目录
+  `trash/<kind>/` 并返回 `trashId` 与路径，面板提示条给「撤回」按钮与回收箱地址；
+  新增 `script.restore`（CLI `script restore`）与 `orchestrate restore` 子操作；
+  删除脚本/编排/节点的确认框移除（节点删除支持撤回）。新增 `trash.ts` / `paging.ts`。
+- 低频设置页独立为二级入口（侧栏脚部齿轮 → `#/settings`，带返回上一视图的栈），
+  放浏览器默认模式、侧栏宽度复位与数据目录；与高频操作页分离。
+- 测试：unit 增补脚本回收箱/分页、编排回收箱/分页用例；e2e 增补脚本筛选/末尾新建/
+  删除撤回与设置页返回用例；`pnpm test`、`pnpm test:e2e` 全绿。
+
 ### B 站评论楼截图留证：`browser comments` + `paginate` 步骤 + 持久化登录会话
 
 - browser 步骤新增 `paginate`：点击「下一页」，等待 `contentSelector` 的文本指纹

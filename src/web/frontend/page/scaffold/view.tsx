@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Tag } from 'antd';
 import { CliHints } from '../../components/CliHints.js';
+import { DragHandle, FilterBox, useDragSort, useListOrder } from '../../components/list.js';
 import { useToast, useDialog } from '../../components/ui.jsx';
 import { useStore } from '../../store.jsx';
 import { LogoPreview, SCHEME_PREVIEW } from './logo-preview.js';
@@ -76,9 +77,26 @@ export default function CreateView() {
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CreateResult | null>(null);
+  const [tplQuery, setTplQuery] = useState('');
   const dirTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const templates = boot?.templates || [];
+  const tplKw = tplQuery.trim().toLowerCase();
+  const filteredTemplates = useMemo(
+    () =>
+      templates.filter(
+        (t) => !tplKw || t.name.toLowerCase().includes(tplKw) || (t.description || '').toLowerCase().includes(tplKw),
+      ),
+    [templates, tplKw],
+  );
+  const tplIds = useMemo(() => filteredTemplates.map((t) => t.id), [filteredTemplates]);
+  const { orderedIds: tplOrder, setOrder: setTplOrder } = useListOrder('nx-nx-order-create-templates', tplIds);
+  const tplById = useMemo(() => new Map(filteredTemplates.map((t) => [t.id, t])), [filteredTemplates]);
+  const orderedTemplates = useMemo(
+    () => tplOrder.map((id) => tplById.get(id)).filter((t): t is TemplateMeta => Boolean(t)),
+    [tplOrder, tplById],
+  );
+  const tplSort = useDragSort(tplOrder, setTplOrder);
 
   // 模板列表就绪后自动选中第一个，省掉一次无意义的点击
   useEffect(() => {
@@ -239,21 +257,44 @@ export default function CreateView() {
       <div className="create-grid">
       {/* ---- 左：模板选择 ---- */}
       <Card size="small" title="模板">
-        {templates.map((t) => (
-          <button
-            key={t.id}
-            className={'tpl-item' + (t.id === tplId ? ' active' : '')}
-            onClick={() => {
-              setTplId(t.id);
-              dirTouched.current = false;
-              setPreview(null);
-              setResult(null);
-            }}
-          >
-            <div className="tpl-name">{t.name}</div>
-            <div className="tpl-desc muted">{t.description}</div>
-          </button>
-        ))}
+        <FilterBox
+          value={tplQuery}
+          onChange={setTplQuery}
+          placeholder="筛选模板（名字 / 描述）"
+          ariaLabel="筛选模板"
+        />
+        <div className="list-rows" role="list">
+          {orderedTemplates.map((t) => (
+            <div
+              key={t.id}
+              role="listitem"
+              className={
+                'list-row' +
+                (t.id === tplId ? ' is-active' : '') +
+                (tplSort.dragging === t.id ? ' is-dragging' : '')
+              }
+              {...tplSort.dropProps(t.id)}
+            >
+              <DragHandle id={t.id} sort={tplSort} />
+              <button
+                type="button"
+                className={'tpl-item' + (t.id === tplId ? ' active' : '')}
+                onClick={() => {
+                  setTplId(t.id);
+                  dirTouched.current = false;
+                  setPreview(null);
+                  setResult(null);
+                }}
+              >
+                <span className="tpl-name">{t.name}</span>
+                <span className="tpl-desc">{t.description}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+        {!orderedTemplates.length && (
+          <div className="empty">{tplQuery.trim() ? '没有匹配的模板' : '暂无模板'}</div>
+        )}
       </Card>
 
       {/* ---- 中：表单 ---- */}

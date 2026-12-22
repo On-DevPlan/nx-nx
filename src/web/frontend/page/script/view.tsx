@@ -1,21 +1,37 @@
-// 脚本工作台：列表 / 编辑 / 两条执行通道 / 新建 / 删除。
+// 脚本工作台：筛选列表（拖拽排序 / 游标分页 / 末尾新建入口） + 编辑区 + 右侧输出面板。
 //
-// 两条执行通道是这一版的核心区分（此前只有一条，短脚本也被扔进 Node 子进程）：
+// 两条执行通道（此前只有一条，短脚本也被扔进 Node 子进程）：
 //   运行（Node）  真子进程：fs / 网络 / 面板里的 async 函数 —— 写业务脚本用
 //   沙箱运行      QuickJS 虚拟机：无 fs / 无网络 / 有超时与内存上限 —— 跑片段、跑不可信逻辑
 // 界面上按脚本类型只亮其中一个按钮，避免「点错了才发现跑不了」。
 //
 // 本文件只负责「怎么摆」；状态与动作在 use-workbench.ts。
-// 组件库：Semi UI + lucide 图标，与编排页同一套工作台风格。
+import { useMemo } from 'react';
 import { Button, Card, Empty, Select, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { Plus, RefreshCw } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
-import { ScriptEditor, KindHeader } from './editor.js';
+import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { Icon } from '../../icons/index.js';
+import { ScriptEditor } from './editor.js';
 import { ScriptSide } from './side-panel.js';
 import { useWorkbench } from './use-workbench.js';
+import type { ScriptInfo } from './helpers.js';
+
+const KIND_LABEL: Record<ScriptInfo['kind'], string> = {
+  long: '长脚本 · Node',
+  short: '短脚本 · 沙箱',
+  shared: '共享面板',
+};
 
 export default function ScriptView() {
   const wb = useWorkbench();
+  const ids = useMemo(() => wb.scripts.map((s) => s.name), [wb.scripts]);
+  const { orderedIds, setOrder } = useListOrder('nx-nx-order-scripts', ids);
+  const byName = useMemo(() => new Map(wb.scripts.map((s) => [s.name, s])), [wb.scripts]);
+  const ordered = useMemo(
+    () => orderedIds.map((n) => byName.get(n)).filter((s): s is ScriptInfo => Boolean(s)),
+    [orderedIds, byName],
+  );
+  const sort = useDragSort(orderedIds, setOrder);
 
   return (
     <div className="script-grid">
@@ -24,42 +40,83 @@ export default function ScriptView() {
         title={
           <span className="bw-title">
             <span>脚本</span>
-            <Tag className="bw-count" size="small" color="blue">
-              {wb.scripts.length}
+            <Tag className="bw-count" size="small">
+              {wb.total}
             </Tag>
           </span>
         }
         headerExtraContent={
-          <Tooltip content="新建脚本">
+          <Tooltip content="刷新脚本列表">
             <Button
               size="small"
               theme="borderless"
-              icon={<Plus size={14} />}
-              onClick={wb.create}
-              disabled={wb.working}
-              aria-label="新建脚本"
+              icon={<Icon name="action-refresh" size={14} />}
+              onClick={wb.reloadScripts}
+              aria-label="刷新脚本列表"
             />
           </Tooltip>
         }
       >
-        {wb.grouped.map(([kind, list]) => (
-          <div key={kind}>
-            <KindHeader kind={kind} count={list.length} />
-            {list.map((s) => (
+        <FilterBox
+          value={wb.scriptQuery}
+          onChange={wb.setScriptQuery}
+          placeholder="筛选脚本（名字 / 描述 / 用法）"
+          ariaLabel="筛选脚本"
+        />
+        <Pager
+          total={wb.total}
+          shown={wb.scripts.length}
+          hasPrev={wb.hasPrev}
+          hasNext={wb.hasNext}
+          onPrev={wb.prevPage}
+          onNext={wb.nextPage}
+        />
+        <div className="list-rows" role="list">
+          {ordered.map((s) => (
+            <div
+              key={s.name}
+              role="listitem"
+              className={
+                'list-row' +
+                (s.name === wb.selected ? ' is-active' : '') +
+                (sort.dragging === s.name ? ' is-dragging' : '')
+              }
+              {...sort.dropProps(s.name)}
+            >
+              <DragHandle id={s.name} sort={sort} />
               <button
-                key={s.name}
+                type="button"
                 className={'tpl-item' + (s.name === wb.selected ? ' active' : '')}
-                onClick={() => wb.selectScript(s.name)}
+                onClick={() => void wb.selectScript(s.name)}
               >
-                <div className="tpl-name mono">{s.name}</div>
-                <div className="tpl-desc muted">{s.description || '—'}</div>
+                <span className="tpl-name mono">
+                  {s.name}
+                  <Tag className="list-kind-tag" size="small">
+                    {KIND_LABEL[s.kind]}
+                  </Tag>
+                </span>
+                <span className="tpl-desc">{s.description || '—'}</span>
               </button>
-            ))}
-          </div>
-        ))}
-        {!wb.scripts.length && (
-          <Empty description="暂无脚本，点「新建」开始" style={{ margin: '24px 0' }} />
+            </div>
+          ))}
+        </div>
+        {wb.scriptsLoading && <div className="muted list-note">读取脚本…</div>}
+        {!wb.scriptsLoading && !ordered.length && (
+          <Empty
+            description={wb.scriptQuery.trim() ? '没有匹配的脚本' : '暂无脚本，点下方「新建脚本」开始'}
+            style={{ margin: '18px 0' }}
+          />
         )}
+        {/* 列表最后一项固定是「添加」入口 */}
+        <button
+          type="button"
+          className="list-add"
+          onClick={() => void wb.create()}
+          disabled={wb.working}
+        >
+          <Icon name="action-add" size={14} />
+          新建脚本
+        </button>
         <CliHints module="script" />
       </Card>
 
@@ -101,7 +158,7 @@ export default function ScriptView() {
             <Button
               size="small"
               theme="borderless"
-              icon={<RefreshCw size={14} />}
+              icon={<Icon name="action-refresh" size={14} />}
               onClick={() => void wb.loadRuns()}
               aria-label="刷新运行台账"
             />

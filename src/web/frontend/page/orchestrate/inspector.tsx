@@ -7,7 +7,7 @@
 //     点一下就能插入当前节点的参数或浏览器 vars，实现节点间参数与变量传递；
 //   - 节点 key 由父组件按 node.id 传入 → 切节点即重挂载，输入框草稿不会串到别的节点。
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Empty, Input, InputNumber, Popconfirm, Select, Switch, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { Button, Empty, Input, InputNumber, Select, Switch, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { Plus, Trash2 } from 'lucide-react';
 import type { Orchestration, OrchestrationNode } from '../../../../core/orchestrate/schema.js';
 import { availableVarsFor, type VarRef } from '../../../../core/orchestrate/graph.js';
@@ -59,11 +59,9 @@ export function NodeInspector({ node, flow, resources, onChange, onRemove }: Pro
         </div>
       </div>
 
-      <Popconfirm title="删除这个节点？" content="删除后链路会自动接回" okText="删除" cancelText="取消" onConfirm={onRemove}>
-        <Button size="small" type="danger" icon={<Trash2 size={14} />} block>
-          删除节点
-        </Button>
-      </Popconfirm>
+      <Button size="small" type="danger" icon={<Trash2 size={14} />} block onClick={onRemove}>
+        删除节点
+      </Button>
       <div className="muted oc-hit">链路顺序由连线决定；当前执行器只支持单链。</div>
     </div>
   );

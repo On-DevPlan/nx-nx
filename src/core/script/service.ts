@@ -8,7 +8,10 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { delimiter, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { badInput, conflict, notFound } from '../errors/index.js';
-import { removeScriptManifest, upsertScriptManifest } from './manifest.js';
+import { matchesQuery, paginate, type PageQuery, type PageResult } from '../paging.js';
+import { dropTrashRecord, latestTrash, putInTrash, readTrash, type TrashRecord } from '../trash.js';
+import { getScriptManifestEntry, removeScriptManifest, upsertScriptManifest } from './manifest.js';
+import type { ScriptManifestEntry } from './manifest.js';
 import { parseParams, type ScriptParam } from './params.js';
 import {
   aliasesPath,
@@ -37,6 +40,15 @@ export interface ScriptRunResult {
 
 export function scripts(): ScriptInfo[] {
   return listScripts();
+}
+
+/**
+ * 面板用的筛选 + 游标分页入口：关键字命中名字 / 描述 / 用法 / 备注。
+ * 不带 limit 时行为与 scripts() 一致（返回全部），CLI 列表输出不变。
+ */
+export function queryScripts(query: PageQuery = {}): PageResult<ScriptInfo> {
+  const filtered = listScripts().filter((s) => matchesQuery(query.q, s.name, s.description, s.usage, s.notes));
+  return paginate(filtered, query);
 }
 
 // ---- 脚本源码编辑（Web 工作台 / CLI 共用） ----
@@ -119,12 +131,54 @@ export function createScript(input: CreateScriptInput): ScriptContent {
   return { ...target, content: text };
 }
 
-export function deleteScript(name: unknown): { name: string; path: string } {
+export interface ScriptTrashPayload {
+  content: string;
+  manifest: ScriptManifestEntry | null;
+}
+
+export interface DeletedScript {
+  name: string;
+  path: string;
+  /** 回收箱记录 id（restoreScript 用） */
+  trashId: string;
+  /** 回收箱文件路径（展示给用户） */
+  trash: string;
+}
+
+export function deleteScript(name: unknown): DeletedScript {
   const target = editableScript(name);
   if (!existsSync(target.path)) throw notFound(`脚本不存在: ${target.name}`);
+  const content = readFileSync(target.path, 'utf8');
+  const manifest = getScriptManifestEntry(target.name);
+  const trash = putInTrash<ScriptTrashPayload>('scripts', target.name, { content, manifest });
   unlinkSync(target.path);
   removeScriptManifest(target.name);
-  return target;
+  return { ...target, trashId: trash.id, trash: trash.path };
+}
+
+/** 从回收箱恢复脚本（按 id；缺省按名字取最近一条）。目标已存在时拒绝，不覆盖。 */
+export function restoreScript(ref: { trash?: string; name?: unknown }): {
+  name: string;
+  path: string;
+  trash: string;
+} {
+  let hit: { record: TrashRecord<ScriptTrashPayload>; path: string } | null = null;
+  if (ref.trash) {
+    hit = readTrash<ScriptTrashPayload>('scripts', ref.trash);
+  } else if (ref.name !== undefined) {
+    const target = editableScript(ref.name);
+    hit = latestTrash<ScriptTrashPayload>('scripts', target.name);
+  } else {
+    throw badInput('恢复脚本需要回收箱 id 或脚本名');
+  }
+  if (!hit) throw notFound('回收箱里没有这条脚本记录');
+  const target = editableScript(hit.record.name);
+  if (existsSync(target.path)) throw conflict(`目标脚本已存在，无法恢复: ${target.name}`);
+  const payload = hit.record.payload;
+  writeFileSync(target.path, String(payload.content ?? ''), 'utf8');
+  if (payload.manifest) upsertScriptManifest({ ...payload.manifest, name: target.name });
+  dropTrashRecord(hit.path);
+  return { ...target, trash: hit.path };
 }
 
 // 内置全局函数（别名模块）的清单——直接从 aliases.mjs 读，文档与实现同源。

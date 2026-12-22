@@ -2,32 +2,76 @@
 // 约定延续自 vanilla 版：无 emoji、不用浏览器原生弹窗（alert/confirm/prompt 一律页内实现）。
 import { Component, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Icon } from '../icons/index.js';
 
-// ---- toast：页内轻提示（自动消失） ----
+// ---- toast：页内轻提示（自动消失；可带一个「撤回」类操作） ----
 
-type ToastFn = (msg: ReactNode) => void;
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
+export interface ToastOptions {
+  action?: ToastAction;
+  /** 自动消失时间（毫秒）；带操作时默认更长，给用户留撤回窗口 */
+  duration?: number;
+  /** 次要说明（比如回收箱地址），允许换行，不遮蔽 */
+  detail?: string;
+}
+
+type ToastFn = (msg: ReactNode, opts?: ToastOptions) => void;
 const ToastCtx = createContext<ToastFn | null>(null);
 
 interface ToastItem {
   id: number;
   msg: ReactNode;
+  action?: ToastAction;
+  detail?: string;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [msgs, setMsgs] = useState<ToastItem[]>([]);
   const idRef = useRef(0);
 
-  const toast = useCallback<ToastFn>((msg) => {
-    const id = ++idRef.current;
-    setMsgs((m) => [...m, { id, msg }]);
-    setTimeout(() => setMsgs((m) => m.filter((x) => x.id !== id)), 2800);
+  const drop = useCallback((id: number) => {
+    setMsgs((m) => m.filter((x) => x.id !== id));
   }, []);
+
+  const toast = useCallback<ToastFn>(
+    (msg, opts) => {
+      const id = ++idRef.current;
+      setMsgs((m) => [...m, { id, msg, action: opts?.action, detail: opts?.detail }]);
+      const ttl = opts?.duration ?? (opts?.action ? 9000 : 2800);
+      setTimeout(() => drop(id), ttl);
+    },
+    [drop],
+  );
 
   return (
     <ToastCtx.Provider value={toast}>
       {children}
-      <div className="toast-stack">
-        {msgs.map((m) => <div key={m.id} className="toast show">{m.msg}</div>)}
+      <div className="toast-stack" role="status" aria-live="polite">
+        {msgs.map((m) => (
+          <div key={m.id} className="toast show">
+            <div className="toast-main">
+              <div className="toast-msg">{m.msg}</div>
+              {m.detail && <div className="toast-detail">{m.detail}</div>}
+            </div>
+            {m.action && (
+              <button
+                type="button"
+                className="toast-act"
+                onClick={() => {
+                  drop(m.id);
+                  void m.action?.onClick();
+                }}
+              >
+                <Icon name="action-undo" size={12} />
+                {m.action.label}
+              </button>
+            )}
+          </div>
+        ))}
       </div>
     </ToastCtx.Provider>
   );

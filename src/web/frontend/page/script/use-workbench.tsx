@@ -11,7 +11,7 @@ import { useScriptContent } from './use-script-content.js';
 import { LS_KEY, customArgTokens, defaultTemplate, loadUi, paramTokens } from './helpers.js';
 import type { AliasInfo, HeapRow, RunRecord, RunResult, SandboxResult, ScriptInfo, SideTab } from './helpers.js';
 
-const KIND_ORDER: ScriptInfo['kind'][] = ['long', 'short', 'shared'];
+const PAGE_SIZE = 50;
 
 export function useWorkbench() {
   const { client } = useStore();
@@ -20,6 +20,14 @@ export function useWorkbench() {
 
   const savedUi = useMemo(loadUi, []);
   const [scripts, setScripts] = useState<ScriptInfo[]>([]);
+  const [allScripts, setAllScripts] = useState<ScriptInfo[]>([]);
+  const [scriptQuery, setScriptQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [total, setTotal] = useState(0);
+  const [scriptsLoading, setScriptsLoading] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [aliases, setAliases] = useState<AliasInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(savedUi.name ?? null);
   const [customName, setCustomName] = useState('');
@@ -56,18 +64,61 @@ export function useWorkbench() {
     }
   }, [selected, tab, panel]);
 
-  const loadScripts = useCallback(
-    async (prefer?: string) => {
-      const r = await client['script.list']({});
-      setScripts(r.scripts);
-      setSelected((prev) => {
-        const want = prefer ?? prev;
-        return want && r.scripts.some((s) => s.name === want) ? want : (r.scripts[0]?.name ?? null);
+  // 筛选防抖：逐字输入不把 /api/scripts 打爆
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(scriptQuery), 200);
+    return () => clearTimeout(t);
+  }, [scriptQuery]);
+
+  // 换筛选条件回到第一页
+  useEffect(() => {
+    setCursorStack([]);
+  }, [debouncedQuery]);
+
+  const cursor = cursorStack[cursorStack.length - 1];
+
+  // 脚本列表：服务端筛选 + 游标分页（q / cursor / limit）
+  useEffect(() => {
+    let alive = true;
+    setScriptsLoading(true);
+    client['script.list']({
+      q: debouncedQuery.trim() || undefined,
+      cursor,
+      limit: PAGE_SIZE,
+    })
+      .then((r) => {
+        if (!alive) return;
+        setScripts(r.scripts);
+        setTotal(r.total ?? r.scripts.length);
+        setNextCursor(r.nextCursor);
+        setSelected((prev) =>
+          prev && r.scripts.some((s) => s.name === prev) ? prev : (r.scripts[0]?.name ?? null),
+        );
+      })
+      .catch((e: unknown) => {
+        if (alive) setErr(String((e as { message?: string })?.message || e));
+      })
+      .finally(() => {
+        if (alive) setScriptsLoading(false);
       });
-      return r.scripts;
-    },
-    [client],
-  );
+    return () => {
+      alive = false;
+    };
+  }, [client, debouncedQuery, cursor, reloadTick, setErr]);
+
+  // 共享面板选项需要全量脚本（列表本身是分页/筛选后的子集）
+  useEffect(() => {
+    client['script.list']({})
+      .then((r) => setAllScripts(r.scripts))
+      .catch(() => {});
+  }, [client, reloadTick]);
+
+  const reloadScripts = useCallback(() => setReloadTick((n) => n + 1), []);
+  const nextPage = useCallback(() => {
+    if (!nextCursor) return;
+    setCursorStack((s) => [...s, nextCursor]);
+  }, [nextCursor]);
+  const prevPage = useCallback(() => setCursorStack((s) => s.slice(0, -1)), []);
 
   const loadRuns = useCallback(async () => {
     setRunsLoading(true);
@@ -80,10 +131,6 @@ export function useWorkbench() {
       setRunsLoading(false);
     }
   }, [client]);
-
-  useEffect(() => {
-    loadScripts().catch((e: unknown) => setErr(String((e as { message?: string })?.message || e)));
-  }, [loadScripts, setErr]);
 
   useEffect(() => {
     client['script.aliases']({})
@@ -196,36 +243,53 @@ export function useWorkbench() {
     setBusy('create');
     try {
       const r = await client['script.create']({ name, content: defaultTemplate(name) });
-      await loadScripts(r.name);
+      setScriptQuery('');
+      setDebouncedQuery('');
+      setCursorStack([]);
+      setSelected(r.name);
+      reloadScripts();
       toast(`已创建 ${r.name}.mjs`);
     } catch (e) {
       toast(String((e as { message?: string })?.message || e));
     } finally {
       setBusy(null);
     }
-  }, [dialog, client, loadScripts, toast, setBusy]);
+  }, [dialog, client, reloadScripts, toast, setBusy]);
 
+  // 删除立即执行（可撤销）：进回收箱并在提示条里给「撤回」与回收箱地址。
   const remove = useCallback(async () => {
     if (!selected) return;
-    const ok = await dialog({
-      title: '删除脚本',
-      message: `删除 ${selected}.mjs 并从 manifest 移除？此操作不可撤销。`,
-      okText: '删除',
-      danger: true,
-    });
-    if (!ok) return;
+    const name = selected;
     setBusy('delete');
     try {
-      await client['script.delete']({ name: selected });
-      toast(`已删除 ${selected}.mjs`);
+      const r = await client['script.delete']({ name });
       setSelected(null);
-      await loadScripts();
+      reloadScripts();
+      toast(`已移入回收箱 ${r.name}.mjs`, {
+        detail: `回收箱：${r.trash}`,
+        action: {
+          label: '撤回',
+          onClick: async () => {
+            try {
+              const restored = await client['script.restore']({ trash: r.trashId });
+              setScriptQuery('');
+              setDebouncedQuery('');
+              setCursorStack([]);
+              setSelected(restored.name);
+              reloadScripts();
+              toast(`已恢复 ${restored.name}.mjs`);
+            } catch (e) {
+              toast(String((e as { message?: string })?.message || e));
+            }
+          },
+        },
+      });
     } catch (e) {
       toast(String((e as { message?: string })?.message || e));
     } finally {
       setBusy(null);
     }
-  }, [selected, dialog, client, toast, loadScripts, setBusy]);
+  }, [selected, client, toast, reloadScripts, setBusy]);
 
   // Ctrl/Cmd+S 保存；Ctrl/Cmd+Enter 按当前脚本类型跑对应通道
   useEffect(() => {
@@ -262,22 +326,20 @@ export function useWorkbench() {
     return [];
   }, [lane, sandbox, runResult]);
 
-  const grouped = useMemo(() => {
-    const m = new Map<ScriptInfo['kind'], ScriptInfo[]>();
-    for (const s of scripts) {
-      const list = m.get(s.kind) || [];
-      list.push(s);
-      m.set(s.kind, list);
-    }
-    return KIND_ORDER.map((k) => [k, m.get(k) ?? []] as const).filter(([, list]) => list.length > 0);
-  }, [scripts]);
-
-  const sharedPanels = useMemo(() => scripts.filter((s) => s.kind === 'shared'), [scripts]);
+  const sharedPanels = useMemo(() => allScripts.filter((s) => s.kind === 'shared'), [allScripts]);
 
   return {
     dialogNode,
     scripts,
-    grouped,
+    scriptQuery,
+    setScriptQuery,
+    scriptsLoading,
+    total,
+    hasNext: Boolean(nextCursor),
+    hasPrev: cursorStack.length > 0,
+    nextPage,
+    prevPage,
+    reloadScripts,
     sharedPanels,
     selected,
     current,

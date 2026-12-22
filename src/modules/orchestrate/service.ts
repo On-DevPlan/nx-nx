@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { badInput } from '../../core/errors/index.js';
+import { matchesQuery, paginate  } from '../../core/paging.js';
 import { readParams, scripts } from '../../core/script/service.js';
 import type { ScriptParam } from '../../core/script/params.js';
 import { listWorkflows, loadWorkflow } from '../../core/browser/workflows.js';
@@ -17,6 +18,7 @@ import {
   loadOrchestration,
   parseFlowText,
   removeOrchestration,
+  restoreOrchestration,
   saveOrchestration,
   type FlowSummary,
 } from '../../core/orchestrate/store.js';
@@ -46,7 +48,7 @@ export interface Resources {
 }
 
 export type DispatchResult =
-  | { op: 'list'; ok: true; items: FlowSummary[] }
+  | { op: 'list'; ok: true; items: FlowSummary[]; total: number; nextCursor?: string }
   | { op: 'resources'; ok: true; resources: Resources }
   | {
       op: 'show';
@@ -67,13 +69,22 @@ export type DispatchResult =
       error?: string;
     }
   | { op: 'save'; ok: true; name: string; path: string; nodeCount: number }
-  | { op: 'remove'; ok: true; name: string; path: string }
+  | { op: 'remove'; ok: true; name: string; path: string; trashId: string; trash: string }
+  | { op: 'restore'; ok: true; name: string; path: string; trash: string }
   | ({ op: 'run' } & OrchestrationResult);
 
 interface Ref {
   name?: string;
   text?: string;
   file?: string;
+  /** list：关键字过滤（名字 / 描述） */
+  q?: string;
+  /** list：上一页返回的 nextCursor */
+  cursor?: string;
+  /** list：每页条数（缺省 = 全部，兼容 CLI） */
+  limit?: number;
+  /** restore：回收箱 id（不传则按 name 取最近一条） */
+  trash?: string;
 }
 
 function readBodyText(ref: Ref): string {
@@ -128,8 +139,11 @@ export function resources(): Resources {
 
 export async function dispatch(op: string | undefined, ref: Ref): Promise<DispatchResult> {
   switch (op ?? 'list') {
-    case 'list':
-      return { op: 'list', ok: true, items: listOrchestrations() };
+    case 'list': {
+      const filtered = listOrchestrations().filter((f) => matchesQuery(ref.q, f.name, f.description));
+      const page = paginate(filtered, { q: ref.q, cursor: ref.cursor, limit: ref.limit });
+      return { op: 'list', ok: true, items: page.items, total: page.total, nextCursor: page.nextCursor };
+    }
     case 'resources':
       return { op: 'resources', ok: true, resources: resources() };
     case 'show': {
@@ -170,13 +184,17 @@ export async function dispatch(op: string | undefined, ref: Ref): Promise<Dispat
       const r = removeOrchestration(ref.name);
       return { op: 'remove', ok: true, ...r };
     }
+    case 'restore': {
+      const r = restoreOrchestration({ trash: ref.trash, name: ref.name });
+      return { op: 'restore', ok: true, ...r };
+    }
     case 'run': {
       const { flow } = loadOrchestration(ref.name);
       return { op: 'run', ...(await executeOrchestration(flow)) };
     }
     default:
       throw badInput(
-        `未知 orchestrate 子操作: ${op}（可用：list | resources | show | validate | save | remove | run）`,
+        `未知 orchestrate 子操作: ${op}（可用：list | resources | show | validate | save | remove | restore | run）`,
       );
   }
 }
@@ -218,7 +236,9 @@ export function render(r: DispatchResult): string {
     case 'save':
       return `✔ 已保存 ${r.name}（${r.nodeCount} 节点）→ ${r.path}`;
     case 'remove':
-      return `✔ 已删除 ${r.name}（${r.path}）`;
+      return `✔ 已删除 ${r.name}（已移入回收箱 ${r.trash}；orchestrate restore --trash ${r.trashId} 可恢复）`;
+    case 'restore':
+      return `✔ 已恢复 ${r.name} → ${r.path}`;
     case 'run': {
       const lines = [`${r.ok ? '✔' : '✘'} 编排 ${r.flow}:`];
       for (const n of r.nodes) {

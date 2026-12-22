@@ -3,9 +3,10 @@
 //
 // 必填 / 可选的呈现与新建项目面板同源（都走 option-form 的 splitOptions）：
 // 一个视图说「可选项」却把必填项混在里面列出，用户没法判断哪些是非填不可的。
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Badge, Card, Empty, Tag } from 'antd';
 import { CliHints } from '../../components/CliHints.js';
+import { DragHandle, FilterBox, useDragSort, useListOrder } from '../../components/list.js';
 import { useStore } from '../../store.jsx';
 import { splitOptions } from './option-form.js';
 import type { MODULES } from '../../../../runtime/registry.js';
@@ -55,6 +56,7 @@ export default function TemplatesView() {
   const [sel, setSel] = useState<string | null>(null);
   const [detail, setDetail] = useState<DescribeResult | null>(null);
   const [err, setErr] = useState('');
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (!sel) {
@@ -67,25 +69,67 @@ export default function TemplatesView() {
   }, [sel, client]);
 
   const templates = boot?.templates || [];
+  const kw = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      templates.filter(
+        (t) => !kw || t.id.toLowerCase().includes(kw) || t.name.toLowerCase().includes(kw) || (t.description || '').toLowerCase().includes(kw),
+      ),
+    [templates, kw],
+  );
+  const ids = useMemo(() => filtered.map((t) => t.id), [filtered]);
+  const { orderedIds, setOrder } = useListOrder('nx-nx-order-templates', ids);
+  const byId = useMemo(() => new Map(filtered.map((t) => [t.id, t])), [filtered]);
+  const ordered = useMemo(
+    () => orderedIds.map((id) => byId.get(id)).filter((t): t is (typeof filtered)[number] => Boolean(t)),
+    [orderedIds, byId],
+  );
+  const sort = useDragSort(orderedIds, setOrder);
 
   return (
     <div className="create-grid">
       <Card
         size="small"
         title="模板"
-        extra={<Badge count={templates.length} showZero color="#8b9096" />}
+        extra={<Badge count={filtered.length} showZero color="#8b9096" />}
       >
-        {templates.map((t) => (
-          <button
-            key={t.id}
-            className={'tpl-item' + (t.id === sel ? ' active' : '')}
-            onClick={() => setSel(t.id === sel ? null : t.id)}
-          >
-            <div className="tpl-name">{t.name}</div>
-            <div className="tpl-desc muted">{t.description}</div>
-          </button>
-        ))}
-        {!templates.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无模板" style={{ margin: '24px 0' }} />}
+        <FilterBox
+          value={query}
+          onChange={setQuery}
+          placeholder="筛选模板（名字 / 描述）"
+          ariaLabel="筛选模板"
+        />
+        <div className="list-rows" role="list">
+          {ordered.map((t) => (
+            <div
+              key={t.id}
+              role="listitem"
+              className={
+                'list-row' +
+                (t.id === sel ? ' is-active' : '') +
+                (sort.dragging === t.id ? ' is-dragging' : '')
+              }
+              {...sort.dropProps(t.id)}
+            >
+              <DragHandle id={t.id} sort={sort} />
+              <button
+                type="button"
+                className={'tpl-item' + (t.id === sel ? ' active' : '')}
+                onClick={() => setSel(t.id === sel ? null : t.id)}
+              >
+                <span className="tpl-name">{t.name}</span>
+                <span className="tpl-desc">{t.description}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+        {!ordered.length && (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={query.trim() ? '没有匹配的模板' : '暂无模板'}
+            style={{ margin: '24px 0' }}
+          />
+        )}
         {boot?.templateErrors?.length ? (
           <Alert
             type="error"

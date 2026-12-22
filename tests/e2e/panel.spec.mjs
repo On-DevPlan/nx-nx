@@ -162,3 +162,43 @@ test('编排页：资源面板加成节点、保存后刷新链路仍在', async
   await expect(page.locator('.oc-node')).toHaveCount(2);
   await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
 });
+
+test('脚本页：筛选、列表末尾新建入口、删除进回收箱并可撤回', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '脚本', exact: true }).click();
+  const list = page.locator('.script-list');
+  await expect(list.locator('.list-row').first()).toBeVisible();
+  await expect(list.locator('.list-add')).toContainText('新建脚本');
+
+  // 筛选框：输入关键字只留匹配项，清空恢复
+  const filter = page.getByLabel('筛选脚本');
+  await filter.fill('sync-nx-skills');
+  await expect(list.locator('.list-row')).toHaveCount(1);
+  await expect(list).toContainText('sync-nx-skills');
+  await filter.fill('');
+  await expect(list.locator('.list-row').first()).toBeVisible();
+
+  // 删除不需要二次确认：立即进回收箱，提示条给「撤回」
+  const row = list.locator('.list-row', { hasText: 'sync-nx-skills' }).first();
+  await row.locator('.tpl-item').click();
+  await page.locator('.script-editor').getByRole('button', { name: '删除脚本' }).click();
+  const toast = page.locator('.toast').filter({ hasText: '已移入回收箱' });
+  await expect(toast).toBeVisible();
+  await expect(toast.locator('.toast-detail')).toContainText('trash');
+  await expect(list).not.toContainText('sync-nx-skills');
+  await toast.locator('.toast-act').click();
+  await expect(list).toContainText('sync-nx-skills');
+});
+
+test('设置页：从侧栏脚部进入（低频入口），返回回到原操作页', async ({ page }) => {
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '浏览器', exact: true }).click();
+  await expect(page.locator('main.content')).toContainText('步骤看板');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const main = page.locator('main.content');
+  await expect(main).toContainText('浏览器默认运行模式');
+  await expect(main).toContainText('数据目录');
+  // 栈深一层：返回回到浏览器页
+  await main.getByRole('button', { name: /返回/ }).click();
+  await expect(main).toContainText('步骤看板');
+});

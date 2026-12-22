@@ -12,7 +12,9 @@ import {
   createScript,
   deleteScript,
   flagTokens,
+  queryScripts,
   readScript,
+  restoreScript,
   runScript,
   saveScript,
   scripts,
@@ -174,10 +176,13 @@ test('flagTokens：布尔不带值，字符串用等号连写（值里的空格�
   ]);
 });
 
-test('脚本编辑器：读/存/新建/删除 + manifest 同步（NX_NX_SCRIPTS 隔离）', () => {
+test('脚本编辑器：读/存/新建/删除 + manifest 同步 + 回收箱恢复（目录隔离）', () => {
   const dir = tmp();
+  const home = tmp();
   const prev = process.env.NX_NX_SCRIPTS;
+  const prevHome = process.env.NX_NX_HOME;
   process.env.NX_NX_SCRIPTS = dir;
+  process.env.NX_NX_HOME = home;
   try {
     writeFileSync(
       join(dir, 'manifest.json'),
@@ -208,10 +213,76 @@ test('脚本编辑器：读/存/新建/删除 + manifest 同步（NX_NX_SCRIPTS 
       return true;
     });
 
-    deleteScript('new-one');
+    // 删除 = 移入回收箱（可撤销）；返回回收箱 id 与路径
+    const removed = deleteScript('new-one');
     assert.equal(existsSync(join(dir, 'new-one.mjs')), false);
+    assert.ok(existsSync(removed.trash), '回收箱记录应当落盘');
+    assert.ok(removed.trashId);
     const after = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
     assert.ok(!after.scripts.some((s) => s.name === 'new-one'));
+
+    // 恢复：源码与 manifest 条目一起回来，回收箱记录被消费
+    const restored = restoreScript({ trash: removed.trashId });
+    assert.equal(restored.name, 'new-one');
+    assert.ok(existsSync(join(dir, 'new-one.mjs')));
+    assert.equal(existsSync(removed.trash), false);
+    const restoredManifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+    assert.ok(restoredManifest.scripts.some((s) => s.name === 'new-one' && s.description === '新脚本'));
+
+    // 目标已存在时恢复被拒绝（不覆盖）
+    deleteScript('new-one');
+    writeFileSync(join(dir, 'new-one.mjs'), '// 占位\n');
+    assert.throws(
+      () => restoreScript({ name: 'new-one' }),
+      (err) => {
+        assert.equal(err.code, 'CONFLICT');
+        return true;
+      },
+    );
+  } finally {
+    if (prev === undefined) delete process.env.NX_NX_SCRIPTS;
+    else process.env.NX_NX_SCRIPTS = prev;
+    if (prevHome === undefined) delete process.env.NX_NX_HOME;
+    else process.env.NX_NX_HOME = prevHome;
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('脚本列表：关键字过滤 + 游标分页（默认不分页保持 CLI 行为）', () => {
+  const dir = tmp();
+  const prev = process.env.NX_NX_SCRIPTS;
+  process.env.NX_NX_SCRIPTS = dir;
+  try {
+    writeFileSync(
+      join(dir, 'manifest.json'),
+      JSON.stringify({
+        scripts: [
+          { name: 'alpha', description: '第一个' },
+          { name: 'beta', description: '第二个' },
+          { name: 'gamma', description: '第三个' },
+        ],
+      }),
+    );
+    for (const n of ['alpha', 'beta', 'gamma']) writeFileSync(join(dir, `${n}.mjs`), '// x\n');
+
+    const all = queryScripts({});
+    assert.deepEqual(all.items.map((s) => s.name), ['alpha', 'beta', 'gamma']);
+    assert.equal(all.total, 3);
+    assert.equal(all.nextCursor, undefined);
+
+    const filtered = queryScripts({ q: '二' });
+    assert.deepEqual(filtered.items.map((s) => s.name), ['beta']);
+    assert.equal(filtered.total, 1);
+
+    const first = queryScripts({ limit: 2 });
+    assert.deepEqual(first.items.map((s) => s.name), ['alpha', 'beta']);
+    assert.equal(first.total, 3);
+    assert.ok(first.nextCursor);
+
+    const second = queryScripts({ limit: 2, cursor: first.nextCursor });
+    assert.deepEqual(second.items.map((s) => s.name), ['gamma']);
+    assert.equal(second.nextCursor, undefined);
   } finally {
     if (prev === undefined) delete process.env.NX_NX_SCRIPTS;
     else process.env.NX_NX_SCRIPTS = prev;

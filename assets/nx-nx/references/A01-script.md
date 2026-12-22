@@ -34,10 +34,15 @@ nx-nx script read sync-nx-skills     # 读源码
 ```bash
 nx-nx script create --name my-task --description "一句话说明" --usage "nx-nx script run my-task"
 nx-nx script save my-task --content "<脚本全文>"
-nx-nx script delete my-task
+nx-nx script delete my-task              # 移入回收箱（trash/scripts/），可撤销
+nx-nx script restore --name my-task      # 按名字取最近一条；或 --trash <id> 精确恢复
 ```
 
-- 新建会同时登记 `manifest.json`，脚本页与 `script list` 立刻可见；删除会一并移除登记。
+- 新建会同时登记 `manifest.json`，脚本页与 `script list` 立刻可见；删除会一并移除登记，
+  并把源码 + manifest 条目快照进数据目录下的 `trash/scripts/`（返回 `trashId` 与回收箱路径）。
+- 恢复写回原位置；目标已存在时拒绝（不覆盖）。
+- `script list` 支持 `--q <关键字>`（名字 / 描述 / 用法）与 `--cursor <nextCursor> --limit N`
+  游标分页；不传 `limit` 仍输出全量。
 - 脚本名不带 `.mjs`；不允许路径分隔符、`..`、`_` / `.` 开头的名字（解释器与别名模块受保护）。
 - `save` 只改已存在的脚本；`--content` 要整段全文，不是增量。
 - Web「脚本」页用 CodeMirror 编辑，与 CLI 读写同一份文件；长文本优先在面板里改。

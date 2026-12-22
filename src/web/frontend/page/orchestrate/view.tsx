@@ -5,10 +5,12 @@
 //
 // 执行语义是**单链**：连线顺序就是运行顺序；分支由脚本自己写，画布不假装支持 DAG。
 // 连线的合法性统一交给 core/orchestrate/graph.ts 判定，这里只负责把原因展示出来。
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Banner, Button, Card, Empty, Input, Popconfirm, Space, Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { ListTree, Play, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
+import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { useToast } from '../../components/ui.jsx';
+import { Icon } from '../../icons/index.js';
 import { useStore } from '../../store.js';
 import type { DispatchResult, Resources } from '../../../../modules/orchestrate/service.js';
 import type { Orchestration, OrchestrationNode } from '../../../../core/orchestrate/schema.js';
@@ -32,6 +34,7 @@ const RUN_TIMEOUT_MS = 900_000;
 
 export default function OrchestrateView() {
   const { client } = useStore();
+  const toast = useToast();
   const [flows, setFlows] = useState<ListRes['items']>([]);
   const [resources, setResources] = useState<Resources>({ scripts: [], browsers: [] });
   const [sel, setSel] = useState<string | null>(null);
@@ -39,6 +42,12 @@ export default function OrchestrateView() {
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [total, setTotal] = useState(0);
+  const [listLoading, setListLoading] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState('');
   const [hint, setHint] = useState('');
@@ -46,27 +55,74 @@ export default function OrchestrateView() {
   const [busy, setBusy] = useState<'' | 'save' | 'run'>('');
   const [runRes, setRunRes] = useState<RunRes | null>(null);
   const [nonce, setNonce] = useState(0);
-
-  const load = useCallback(async () => {
-    const [list, res] = await Promise.all([
-      client['orchestrate.run']({ op: 'list' }),
-      client['orchestrate.run']({ op: 'resources' }),
-    ]);
-    if (list.op === 'list') {
-      setFlows(list.items);
-      setSel((prev) => prev ?? list.items[0]?.name ?? null);
-    }
-    if (res.op === 'resources') setResources(res.resources);
-  }, [client]);
+  const skipShowRef = useRef<string | null>(null);
+  const flowRef = useRef<Orchestration | null>(null);
+  flowRef.current = flow;
 
   useEffect(() => {
-    setErr('');
-    load().catch((e) => setErr(errMsg(e)));
-  }, [load, nonce]);
+    const t = setTimeout(() => setDebouncedQuery(query), 200);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    setCursorStack([]);
+  }, [debouncedQuery]);
+
+  const cursor = cursorStack[cursorStack.length - 1];
+
+  // 编排列表：服务端筛选 + 游标分页
+  useEffect(() => {
+    let alive = true;
+    setListLoading(true);
+    client['orchestrate.run']({
+      op: 'list',
+      q: debouncedQuery.trim() || undefined,
+      cursor,
+      limit: 50,
+    })
+      .then((list) => {
+        if (!alive || list.op !== 'list') return;
+        setFlows(list.items);
+        setTotal(list.total ?? list.items.length);
+        setNextCursor(list.nextCursor);
+        setSel((prev) =>
+          prev && list.items.some((f) => f.name === prev) ? prev : (list.items[0]?.name ?? null),
+        );
+      })
+      .catch((e) => {
+        if (alive) setErr(errMsg(e));
+      })
+      .finally(() => {
+        if (alive) setListLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [client, debouncedQuery, cursor, nonce]);
+
+  // 资源面板（脚本 / 浏览器工作流）
+  useEffect(() => {
+    let alive = true;
+    client['orchestrate.run']({ op: 'resources' })
+      .then((res) => {
+        if (alive && res.op === 'resources') setResources(res.resources);
+      })
+      .catch((e) => {
+        if (alive) setErr(errMsg(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [client, nonce]);
 
   useEffect(() => {
     if (!sel) {
       setFlow(null);
+      return;
+    }
+    // 刚新建的编排已经在本地置好 flow，不等 show 回来覆盖空节点
+    if (skipShowRef.current === sel) {
+      skipShowRef.current = null;
       return;
     }
     let alive = true;
@@ -89,12 +145,32 @@ export default function OrchestrateView() {
     return () => {
       alive = false;
     };
-  }, [client, sel, nonce]);
+  }, [client, sel]);
 
   const patchFlow = (next: Orchestration) => {
+    const prev = flowRef.current;
+    flowRef.current = next;
     setFlow(next);
     setDirty(true);
     setRunRes(null);
+    // 删节点（检查器按钮或画布 Delete 键）统一给一次可撤销提示
+    if (prev && prev.name === next.name) {
+      const gone = prev.nodes.filter((n) => !next.nodes.some((m) => m.id === n.id));
+      if (gone.length) {
+        toast(`已删除节点 ${gone.map((n) => n.id).join('、')}`, {
+          action: {
+            label: '撤回',
+            onClick: () => {
+              flowRef.current = prev;
+              setFlow(prev);
+              setDirty(true);
+              setRunRes(null);
+              setNodeId(gone[0]?.id ?? null);
+            },
+          },
+        });
+      }
+    }
   };
 
   const patchNode = (id: string, patch: Partial<OrchestrationNode>) => {
@@ -128,13 +204,23 @@ export default function OrchestrateView() {
     const name = newName.trim();
     if (!name) return;
     setErr('');
+    const body: Orchestration = { version: 1, name, description: '', vars: {}, nodes: [], edges: [] };
+    // 本地先置好 flow：用户点完「新建」立刻点资源加节点不会因为请求未回而丢操作
+    skipShowRef.current = name;
+    flowRef.current = body;
+    setFlow(body);
+    setSel(name);
+    setNodeId(null);
+    setDirty(false);
+    setNewName('');
+    setRunRes(null);
     try {
-      const body: Orchestration = { version: 1, name, description: '', vars: {}, nodes: [], edges: [] };
       await client['orchestrate.run']({ op: 'save', name, text: JSON.stringify(body) });
-      setNewName('');
-      setSel(name);
+      // 若保存期间用户已经继续编辑，不要把 dirty 误清掉
+      if (flowRef.current === body) setDirty(false);
       setNonce((n) => n + 1);
     } catch (e) {
+      skipShowRef.current = null;
       setErr(errMsg(e));
     }
   };
@@ -173,11 +259,33 @@ export default function OrchestrateView() {
 
   const removeFlow = async () => {
     if (!flow) return;
+    const name = flow.name;
     try {
-      await client['orchestrate.run']({ op: 'remove', name: flow.name });
+      const r = await client['orchestrate.run']({ op: 'remove', name });
+      if (r.op !== 'remove') return;
       setSel(null);
       setFlow(null);
       setNonce((n) => n + 1);
+      toast(`已移入回收箱 ${r.name}`, {
+        detail: `回收箱：${r.trash}`,
+        action: {
+          label: '撤回',
+          onClick: async () => {
+            try {
+              const restored = await client['orchestrate.run']({ op: 'restore', trash: r.trashId });
+              if (restored.op !== 'restore') return;
+              setQuery('');
+              setDebouncedQuery('');
+              setCursorStack([]);
+              setSel(restored.name);
+              setNonce((n) => n + 1);
+              toast(`已恢复编排 ${restored.name}`);
+            } catch (e) {
+              toast(errMsg(e));
+            }
+          },
+        },
+      });
     } catch (e) {
       setErr(errMsg(e));
     }
@@ -204,18 +312,98 @@ export default function OrchestrateView() {
     [resources.browsers, keyword],
   );
 
+  // 编排列表的本地拖拽顺序
+  const flowIds = useMemo(() => flows.map((f) => f.name), [flows]);
+  const { orderedIds: flowOrder, setOrder: setFlowOrder } = useListOrder(
+    'nx-nx-order-orchestrate',
+    flowIds,
+  );
+  const flowMap = useMemo(() => new Map(flows.map((f) => [f.name, f])), [flows]);
+  const orderedFlows = useMemo(
+    () => flowOrder.map((n) => flowMap.get(n)).filter((f): f is ListRes['items'][number] => Boolean(f)),
+    [flowOrder, flowMap],
+  );
+  const flowSort = useDragSort(flowOrder, setFlowOrder);
+
   return (
     <div className="oc-grid">
       <Card
         className="oc-flows"
-        title="编排"
+        title={
+          <span className="bw-title">
+            <span>编排</span>
+            <Tag size="small">{total}</Tag>
+          </span>
+        }
         headerExtraContent={
           <Tooltip content="刷新列表与资源">
-            <Button size="small" theme="borderless" icon={<RefreshCw size={14} />} onClick={() => setNonce((n) => n + 1)} />
+            <Button
+              size="small"
+              theme="borderless"
+              icon={<Icon name="action-refresh" size={14} />}
+              onClick={() => setNonce((n) => n + 1)}
+              aria-label="刷新列表与资源"
+            />
           </Tooltip>
         }
       >
-        <Space spacing={4} style={{ width: '100%', marginBottom: 8 }}>
+        <FilterBox
+          value={query}
+          onChange={setQuery}
+          placeholder="筛选编排（名字 / 描述）"
+          ariaLabel="筛选编排"
+        />
+        <Pager
+          total={total}
+          shown={flows.length}
+          hasPrev={cursorStack.length > 0}
+          hasNext={Boolean(nextCursor)}
+          onPrev={() => setCursorStack((s) => s.slice(0, -1))}
+          onNext={() => nextCursor && setCursorStack((s) => [...s, nextCursor])}
+        />
+        <div className="list-rows" role="list">
+          {orderedFlows.map((f) => (
+            <div
+              key={f.name}
+              role="listitem"
+              className={
+                'list-row' +
+                (f.name === sel ? ' is-active' : '') +
+                (flowSort.dragging === f.name ? ' is-dragging' : '')
+              }
+              {...flowSort.dropProps(f.name)}
+            >
+              <DragHandle id={f.name} sort={flowSort} />
+              <button
+                type="button"
+                className={'tpl-item' + (f.name === sel ? ' active' : '')}
+                onClick={() => setSel(f.name)}
+              >
+                <span className="tpl-name">
+                  {f.name}
+                  {f.builtin && (
+                    <Tag size="small" className="list-kind-tag">
+                      内置案例
+                    </Tag>
+                  )}
+                </span>
+                <span className="tpl-desc">{f.error ? `✘ ${f.error}` : f.description || '（无描述）'}</span>
+                <span className="muted oc-flow-meta">
+                  {f.nodeCount} 节点 · {f.edgeCount} 连线
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+        {listLoading && <div className="muted list-note">读取编排…</div>}
+        {!listLoading && !orderedFlows.length && (
+          <Empty
+            description={query.trim() ? '没有匹配的编排' : '暂无编排'}
+            style={{ margin: '16px 0' }}
+          />
+        )}
+        {/* 列表最后一项：添加新编排 */}
+        <div className="list-add-form">
           <Input
             size="small"
             placeholder="新编排名（字母/数字/-_）"
@@ -223,47 +411,21 @@ export default function OrchestrateView() {
             onChange={(v) => setNewName(v)}
             onEnterPress={() => void createFlow()}
           />
-          <Button size="small" icon={<Plus size={14} />} onClick={() => void createFlow()}>
+          <Button size="small" icon={<Icon name="action-add" size={14} />} onClick={() => void createFlow()}>
             新建
           </Button>
-        </Space>
-        {flows.map((f) => (
-          <button
-            key={f.name}
-            className={'tpl-item' + (f.name === sel ? ' active' : '')}
-            onClick={() => setSel(f.name)}
-          >
-            <div className="tpl-name">
-              {f.name}
-              {f.builtin && (
-                <Tag color="orange" size="small" style={{ marginLeft: 6 }}>
-                  内置案例
-                </Tag>
-              )}
-            </div>
-            <div className="tpl-desc muted">{f.error ? `✘ ${f.error}` : f.description || '（无描述）'}</div>
-            <div className="muted oc-flow-meta">
-              {f.nodeCount} 节点 · {f.edgeCount} 连线
-            </div>
-          </button>
-        ))}
-        {!flows.length && <Empty description="暂无编排" style={{ margin: '16px 0' }} />}
+        </div>
       </Card>
 
       <Card className="oc-res" title="资源">
-        <Input
-          size="small"
-          showClear
-          prefix={<Search size={13} />}
-          placeholder="筛资源（名称 / 描述）"
+        <FilterBox
           value={q}
-          onChange={(v) => setQ(v)}
-          style={{ marginBottom: 8 }}
+          onChange={setQ}
+          placeholder="筛资源（名称 / 描述）"
+          ariaLabel="筛资源"
         />
         <div className="oc-res-head">
-          <Tag color="blue" size="small">
-            脚本
-          </Tag>
+          <Tag size="small">脚本</Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
         {shownScripts.map((s) => (
@@ -276,8 +438,9 @@ export default function OrchestrateView() {
               <Button
                 size="small"
                 theme="borderless"
-                icon={<Plus size={14} />}
+                icon={<Icon name="action-add" size={14} />}
                 disabled={!flow}
+                aria-label={`加为脚本节点 ${s.name}`}
                 onClick={() => addNode('script', s.name)}
               />
             </Tooltip>
@@ -288,9 +451,7 @@ export default function OrchestrateView() {
         )}
 
         <div className="oc-res-head" style={{ marginTop: 12 }}>
-          <Tag color="green" size="small">
-            浏览器自动化
-          </Tag>
+          <Tag size="small">浏览器自动化</Tag>
           <span className="muted">点 + 加为节点</span>
         </div>
         {shownBrowsers.map((b) => (
@@ -308,8 +469,9 @@ export default function OrchestrateView() {
               <Button
                 size="small"
                 theme="borderless"
-                icon={<Plus size={14} />}
+                icon={<Icon name="action-add" size={14} />}
                 disabled={!flow}
+                aria-label={`加为浏览器节点 ${b.name}`}
                 onClick={() => addNode('browser', b.name)}
               />
             </Tooltip>
@@ -328,7 +490,7 @@ export default function OrchestrateView() {
             <span>画布</span>
             {flow && <span className="bw-title-name mono">{flow.name}</span>}
             {dirty && (
-              <Tag color="orange" size="small">
+              <Tag size="small">
                 未保存
               </Tag>
             )}
@@ -340,7 +502,7 @@ export default function OrchestrateView() {
             <Tooltip content="按链顺序竖直排列节点">
               <Button
                 size="small"
-                icon={<ListTree size={14} />}
+                icon={<Icon name="action-listtree" size={14} />}
                 disabled={!flow || !flow.nodes.length}
                 onClick={() => flow && patchFlow(arrangeChain(flow))}
               >
@@ -349,7 +511,7 @@ export default function OrchestrateView() {
             </Tooltip>
             <Button
               size="small"
-              icon={<Save size={14} />}
+              icon={<Icon name="action-save" size={14} />}
               loading={busy === 'save'}
               disabled={!flow || !dirty}
               onClick={() => void save()}
@@ -368,28 +530,22 @@ export default function OrchestrateView() {
                 theme="solid"
                 type="primary"
                 size="small"
-                icon={<Play size={14} />}
+                icon={<Icon name="action-play" size={14} />}
                 loading={busy === 'run'}
                 disabled={!flow}
               >
                 运行
               </Button>
             </Popconfirm>
-            <Popconfirm
-              title="删除这个编排？"
-              okText="删除"
-              cancelText="取消"
+            <Button
+              size="small"
+              type="danger"
+              icon={<Icon name="action-trash" size={14} />}
               disabled={!flow || selBuiltin}
-              onConfirm={() => void removeFlow()}
-            >
-              <Button
-                size="small"
-                type="danger"
-                icon={<Trash2 size={14} />}
-                disabled={!flow || selBuiltin}
-                title={selBuiltin ? '内置案例不可删除（保存后成为你的副本）' : undefined}
-              />
-            </Popconfirm>
+              title={selBuiltin ? '内置案例不可删除（保存后成为你的副本）' : '删除编排（可撤回）'}
+              aria-label="删除编排"
+              onClick={() => void removeFlow()}
+            />
           </Space>
         }
       >

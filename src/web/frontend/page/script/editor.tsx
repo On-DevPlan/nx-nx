@@ -6,10 +6,10 @@
 //
 // 组件库：Semi UI + lucide 图标（视觉与编排页统一）+ @uiw/react-codemirror。
 import { Button, Card, Space, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { Play, Save, Trash2, Zap } from 'lucide-react';
 import CodeMirror from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
 import { Copyable } from '../../components/ui.jsx';
+import { Icon } from '../../icons/index.js';
 import type { ScriptParam } from '../../../../core/script/params.js';
 import type { ScriptInfo } from './helpers.js';
 import { ParamsForm } from './params-form.js';
@@ -98,7 +98,7 @@ export function ScriptEditor({
           <Tooltip content="保存（Ctrl/Cmd+S）">
             <Button
               size="small"
-              icon={<Save size={14} />}
+              icon={<Icon name="action-save" size={14} />}
               onClick={onSave}
               disabled={!selected || !dirty || working}
             >
@@ -113,7 +113,7 @@ export function ScriptEditor({
                 size="small"
                 theme="solid"
                 type="primary"
-                icon={<Zap size={14} />}
+                icon={<Icon name="action-zap" size={14} />}
                 onClick={onSandbox}
                 disabled={!canRunSandbox || working}
                 loading={busy === 'sandbox'}
@@ -133,7 +133,7 @@ export function ScriptEditor({
                 size="small"
                 theme="solid"
                 type="primary"
-                icon={<Play size={14} />}
+                icon={<Icon name="action-play" size={14} />}
                 onClick={onRun}
                 disabled={!canRunNode || working}
                 loading={busy === 'run'}
@@ -147,7 +147,7 @@ export function ScriptEditor({
               size="small"
               type="danger"
               theme="light"
-              icon={<Trash2 size={14} />}
+              icon={<Icon name="action-trash" size={14} />}
               onClick={onDelete}
               disabled={!selected || working}
               aria-label="删除脚本"

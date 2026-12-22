@@ -6,10 +6,12 @@
 // - run：真跑，结果按节点/步骤顺序贴回看板（需要放宽超时，见 RUN_TIMEOUT_MS）
 //
 // 组件库：Semi UI + lucide 图标，与编排页同一套工作台风格（去掉 antd 灰阶感）。
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Banner, Button, Card, Empty, Popconfirm, Space, Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { Info, Play, RefreshCw } from 'lucide-react';
+import { Info, Play } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
+import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { Icon } from '../../icons/index.js';
 import { useStore } from '../../store.js';
 import { StepCard } from './step-card.js';
 import { NODE_LABEL } from './step-meta.js';
@@ -64,6 +66,13 @@ export default function BrowserView() {
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
   const [nonce, setNonce] = useState(0);
+  // 列表：服务端筛选 + 游标分页
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [total, setTotal] = useState(0);
+  const [listLoading, setListLoading] = useState(false);
 
   // 「跟随默认」= 不带 headless 参数，交给服务端（env / 流程）决定。
   const modeOverride =
@@ -79,18 +88,47 @@ export default function BrowserView() {
       values: { ...(prev.sel === sel ? prev.values : {}), [name]: value },
     }));
 
-  const loadList = useCallback(async () => {
-    const res = await client['browser.run']({ op: 'list' });
-    if (res.op !== 'list') return;
-    setItems(res.items);
-    setDefaultMode(res.defaultMode);
-    setSel((prev) => prev ?? res.items[0]?.name ?? null);
-  }, [client]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 200);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
+    setCursorStack([]);
+  }, [debouncedQuery]);
+
+  const cursor = cursorStack[cursorStack.length - 1];
+
+  useEffect(() => {
+    let alive = true;
+    setListLoading(true);
     setErr('');
-    loadList().catch((e) => setErr(errMsg(e)));
-  }, [loadList, nonce]);
+    client['browser.run']({
+      op: 'list',
+      q: debouncedQuery.trim() || undefined,
+      cursor,
+      limit: 50,
+    })
+      .then((res) => {
+        if (!alive || res.op !== 'list') return;
+        setItems(res.items);
+        setDefaultMode(res.defaultMode);
+        setTotal(res.total ?? res.items.length);
+        setNextCursor(res.nextCursor);
+        setSel((prev) =>
+          prev && res.items.some((w) => w.name === prev) ? prev : (res.items[0]?.name ?? null),
+        );
+      })
+      .catch((e) => {
+        if (alive) setErr(errMsg(e));
+      })
+      .finally(() => {
+        if (alive) setListLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [client, debouncedQuery, cursor, nonce]);
 
   useEffect(() => {
     if (!sel) {
@@ -165,6 +203,14 @@ export default function BrowserView() {
 
   const current = items.find((w) => w.name === sel);
   const nodeRuns = runRes?.nodes ?? [];
+  const ids = useMemo(() => items.map((w) => w.name), [items]);
+  const { orderedIds, setOrder } = useListOrder('nx-nx-order-browser', ids);
+  const byName = useMemo(() => new Map(items.map((w) => [w.name, w])), [items]);
+  const orderedItems = useMemo(
+    () => orderedIds.map((n) => byName.get(n)).filter((w): w is WorkflowSummary => Boolean(w)),
+    [orderedIds, byName],
+  );
+  const sort = useDragSort(orderedIds, setOrder);
 
   return (
     <div className="bw-grid">
@@ -173,8 +219,8 @@ export default function BrowserView() {
         title={
           <span className="bw-title">
             <span>工作流</span>
-            <Tag className="bw-count" size="small" color="blue">
-              {items.length}
+            <Tag className="bw-count" size="small">
+              {total}
             </Tag>
           </span>
         }
@@ -183,35 +229,67 @@ export default function BrowserView() {
             <Button
               size="small"
               theme="borderless"
-              icon={<RefreshCw size={14} />}
+              icon={<Icon name="action-refresh" size={14} />}
               onClick={() => setNonce((n) => n + 1)}
               aria-label="刷新列表与当前流程"
             />
           </Tooltip>
         }
       >
-        {items.map((w) => (
-          <button
-            key={w.name}
-            className={'tpl-item' + (w.name === sel ? ' active' : '')}
-            onClick={() => setSel(w.name)}
-          >
-            <div className="tpl-name bw-wf-name">
-              <span>{w.name}</span>
-              <Tag className="bw-format" size="small" color="blue">
-                {w.format.toUpperCase()}
-              </Tag>
+        <FilterBox
+          value={query}
+          onChange={setQuery}
+          placeholder="筛选工作流（名字 / 描述）"
+          ariaLabel="筛选工作流"
+        />
+        <Pager
+          total={total}
+          shown={items.length}
+          hasPrev={cursorStack.length > 0}
+          hasNext={Boolean(nextCursor)}
+          onPrev={() => setCursorStack((s) => s.slice(0, -1))}
+          onNext={() => nextCursor && setCursorStack((s) => [...s, nextCursor])}
+        />
+        <div className="list-rows" role="list">
+          {orderedItems.map((w) => (
+            <div
+              key={w.name}
+              role="listitem"
+              className={
+                'list-row' +
+                (w.name === sel ? ' is-active' : '') +
+                (sort.dragging === w.name ? ' is-dragging' : '')
+              }
+              {...sort.dropProps(w.name)}
+            >
+              <DragHandle id={w.name} sort={sort} />
+              <button
+                type="button"
+                className={'tpl-item' + (w.name === sel ? ' active' : '')}
+                onClick={() => setSel(w.name)}
+              >
+                <span className="tpl-name bw-wf-name">
+                  <span>{w.name}</span>
+                  <Tag className="bw-format" size="small">
+                    {w.format.toUpperCase()}
+                  </Tag>
+                </span>
+                <span className="tpl-desc">
+                  {w.error ? `✘ ${w.error}` : w.description || '（无描述）'}
+                </span>
+                <span className="bw-wf-meta muted">
+                  {w.nodeCount} 节点 · {w.stepCount} 步
+                </span>
+              </button>
             </div>
-            <div className="tpl-desc muted">
-              {w.error ? `✘ ${w.error}` : w.description || '（无描述）'}
-            </div>
-            <div className="bw-wf-meta muted">
-              {w.nodeCount} 节点 · {w.stepCount} 步
-            </div>
-          </button>
-        ))}
-        {!items.length && (
-          <Empty description="暂无浏览器工作流" style={{ margin: '24px 0' }} />
+          ))}
+        </div>
+        {listLoading && <div className="muted list-note">读取工作流…</div>}
+        {!listLoading && !orderedItems.length && (
+          <Empty
+            description={query.trim() ? '没有匹配的工作流' : '暂无浏览器工作流'}
+            style={{ margin: '24px 0' }}
+          />
         )}
         <CliHints module="browser" />
       </Card>

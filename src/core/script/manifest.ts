@@ -54,6 +54,12 @@ export function upsertScriptManifest(entry: ScriptManifestEntry): void {
   writeEntries(entries);
 }
 
+/** 读某条脚本的说明书条目（删除前快照进回收箱用）；没有返回 null。 */
+export function getScriptManifestEntry(name: string): ScriptManifestEntry | null {
+  const hit = readEntries().find((e) => e.name === name);
+  return hit ? { ...hit } : null;
+}
+
 export function removeScriptManifest(name: string): void {
   writeEntries(readEntries().filter((e) => e.name !== name));
 }

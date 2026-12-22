@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -276,6 +276,54 @@ test('存储：save / show / list / remove 走数据目录，名字与正文不�
     assert.throws(() => store.loadOrchestration('missing'), /编排不存在/);
     store.removeOrchestration('demo');
     assert.deepEqual(store.listOrchestrations().map((f) => f.name), ['rivexport', 'variable-pass']);
+  } finally {
+    if (prev === undefined) delete process.env.NX_NX_HOME;
+    else process.env.NX_NX_HOME = prev;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('存储：删除进回收箱可恢复；list 支持关键字过滤与游标分页', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'nxnx-orch-page-'));
+  const prev = process.env.NX_NX_HOME;
+  process.env.NX_NX_HOME = home;
+  try {
+    for (const name of ['pg-alpha', 'pg-beta', 'pg-gamma']) {
+      store.saveOrchestration(name, baseFlow({ name }));
+    }
+    // 用 pg- 关键字隔离内置案例（rivexport / variable-pass）；列表按更新时间倒序，
+    // 同一毫秒内保存的先后不稳定——断言集合与分页拼接，不钉具体顺序。
+    const all = await dispatch('list', { q: 'pg-' });
+    assert.deepEqual(all.items.map((f) => f.name).sort(), ['pg-alpha', 'pg-beta', 'pg-gamma']);
+    assert.equal(all.total, 3);
+
+    const first = await dispatch('list', { q: 'pg-', limit: 2 });
+    assert.equal(first.op, 'list');
+    assert.equal(first.items.length, 2);
+    assert.equal(first.total, 3);
+    assert.ok(first.nextCursor);
+
+    const second = await dispatch('list', { q: 'pg-', limit: 2, cursor: first.nextCursor });
+    assert.equal(second.items.length, 1);
+    assert.equal(second.nextCursor, undefined);
+    assert.deepEqual(
+      [...first.items, ...second.items].map((f) => f.name).sort(),
+      ['pg-alpha', 'pg-beta', 'pg-gamma'],
+    );
+
+    const filtered = await dispatch('list', { q: 'PG-BET' });
+    assert.deepEqual(filtered.items.map((f) => f.name), ['pg-beta']);
+    assert.equal(filtered.total, 1);
+
+    const removed = await dispatch('remove', { name: 'pg-beta' });
+    assert.equal(removed.op, 'remove');
+    assert.ok(existsSync(removed.trash));
+    assert.ok(!(await dispatch('list', { q: 'pg-' })).items.some((f) => f.name === 'pg-beta'));
+
+    const restored = await dispatch('restore', { trash: removed.trashId });
+    assert.equal(restored.op, 'restore');
+    assert.equal(restored.name, 'pg-beta');
+    assert.ok((await dispatch('list', { q: 'pg-' })).items.some((f) => f.name === 'pg-beta'));
   } finally {
     if (prev === undefined) delete process.env.NX_NX_HOME;
     else process.env.NX_NX_HOME = prev;
