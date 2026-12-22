@@ -11,6 +11,7 @@ import { Banner, Button, Card, Empty, Popconfirm, Space, Spin, Tag, Tooltip } fr
 import { Info, Play } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
 import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { SplitLayout, type SplitPaneSpec } from '../../components/split.js';
 import { Icon } from '../../icons/index.js';
 import { useStore } from '../../store.js';
 import { StepCard } from './step-card.js';
@@ -18,6 +19,13 @@ import { NODE_LABEL } from './step-meta.js';
 import { VarForm } from './vars-form.js';
 import { setTokens } from './vars-form-model.js';
 import type { DispatchResult, ModeInfo, WorkflowSummary } from '../../../../modules/browser/service.js';
+
+// 主页面三栏（工作流列表 / 步骤看板 / 原文）：看板是弹性主栏，列宽可拖分隔线调整并持久化。
+const PANES: readonly SplitPaneSpec[] = [
+  { key: 'list', label: '工作流列表', width: 250, min: 180, max: 380 },
+  { key: 'board', label: '步骤看板', min: 320 },
+  { key: 'source', label: '原文', width: 330, min: 240, max: 480 },
+];
 
 type ShowRes = Extract<DispatchResult, { op: 'show' }>;
 type DryRes = Extract<DispatchResult, { op: 'dry' }>;
@@ -213,7 +221,7 @@ export default function BrowserView() {
   const sort = useDragSort(orderedIds, setOrder);
 
   return (
-    <div className="bw-grid">
+    <SplitLayout className="bw-grid" storage="browser" panes={PANES}>
       <Card
         className="bw-list"
         title={
@@ -480,6 +488,6 @@ export default function BrowserView() {
           <Empty description="选一个工作流查看原文" style={{ margin: '24px 0' }} />
         )}
       </Card>
-    </div>
+    </SplitLayout>
   );
 }

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Banner, Button, Card, Empty, Input, Popconfirm, Space, Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { CliHints } from '../../components/CliHints.js';
 import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { SplitLayout, type SplitPaneSpec } from '../../components/split.js';
 import { useToast } from '../../components/ui.jsx';
 import { Icon } from '../../icons/index.js';
 import { useStore } from '../../store.js';
@@ -31,6 +32,14 @@ type ListRes = Extract<DispatchResult, { op: 'list' }>;
 
 /** 编排可能串多个浏览器工作流，前端默认 30s 远不够。 */
 const RUN_TIMEOUT_MS = 900_000;
+
+// 主页面四栏（编排列表 / 资源 / 画布 / 节点配置）：画布是弹性主栏，其余列宽可拖分隔线调整并持久化。
+const PANES: readonly SplitPaneSpec[] = [
+  { key: 'flows', label: '编排', width: 210, min: 150, max: 380 },
+  { key: 'res', label: '资源', width: 250, min: 170, max: 420 },
+  { key: 'canvas', label: '画布', min: 320 },
+  { key: 'inspector', label: '节点配置', width: 300, min: 220, max: 460 },
+];
 
 export default function OrchestrateView() {
   const { client } = useStore();
@@ -326,7 +335,7 @@ export default function OrchestrateView() {
   const flowSort = useDragSort(flowOrder, setFlowOrder);
 
   return (
-    <div className="oc-grid">
+    <SplitLayout className="oc-grid" storage="orchestrate" panes={PANES}>
       <Card
         className="oc-flows"
         title={
@@ -607,6 +616,6 @@ export default function OrchestrateView() {
           </div>
         )}
       </Card>
-    </div>
+    </SplitLayout>
   );
 }

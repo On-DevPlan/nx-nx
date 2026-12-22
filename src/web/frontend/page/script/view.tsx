@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import { Button, Card, Empty, Select, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { CliHints } from '../../components/CliHints.js';
 import { DragHandle, FilterBox, Pager, useDragSort, useListOrder } from '../../components/list.js';
+import { SplitLayout, type SplitPaneSpec } from '../../components/split.js';
 import { Icon } from '../../icons/index.js';
 import { ScriptEditor } from './editor.js';
 import { ScriptSide } from './side-panel.js';
@@ -21,6 +22,13 @@ const KIND_LABEL: Record<ScriptInfo['kind'], string> = {
   short: '短脚本 · 沙箱',
   shared: '共享面板',
 };
+
+// 主页面三栏（脚本列表 / 编辑器 / 输出面板）：编辑器是弹性主栏，列宽可拖分隔线调整并持久化。
+const PANES: readonly SplitPaneSpec[] = [
+  { key: 'list', label: '脚本列表', width: 220, min: 170, max: 360 },
+  { key: 'editor', label: '编辑器', min: 320 },
+  { key: 'side', label: '输出面板', width: 340, min: 260, max: 480 },
+];
 
 export default function ScriptView() {
   const wb = useWorkbench();
@@ -34,7 +42,7 @@ export default function ScriptView() {
   const sort = useDragSort(orderedIds, setOrder);
 
   return (
-    <div className="script-grid">
+    <SplitLayout className="script-grid" storage="script" panes={PANES}>
       <Card
         className="script-list"
         title={
@@ -176,6 +184,6 @@ export default function ScriptView() {
         />
       </div>
       {wb.dialogNode}
-    </div>
+    </SplitLayout>
   );
 }

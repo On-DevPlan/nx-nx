@@ -416,16 +416,8 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
    （模板项目不含这一段；它们是骨架 + 各自版式）
    ============================================================ */
 
-/* 三栏：模板列表 / 表单 / 预览。窄屏自动堆叠。 */
-.create-grid {
-  display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(320px, 1fr) minmax(240px, 300px);
-  gap: 14px;
-  align-items: start;
-}
-@media (max-width: 900px) {
-  .create-grid { grid-template-columns: 1fr; }
-}
+/* 三栏：模板列表 / 表单 / 预览。列宽由 SplitLayout 的可拖分隔线控制（窄屏自动堆叠）。 */
+.create-grid { align-items: stretch; }
 
 .tpl-item {
   display: block;
@@ -524,16 +516,13 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
    ============================================================ */
 
 .script-grid {
-  display: grid;
-  grid-template-columns: minmax(190px, 220px) minmax(420px, 1fr) minmax(300px, 380px);
-  gap: 14px;
-  /* 三栏同高：编辑器要撑满，右侧日志才好用虚拟滚动（高度必须确定） */
+  /* 三栏同高：编辑器要撑满，右侧日志才好用虚拟滚动（高度必须确定）；列宽由 SplitLayout 控制 */
   height: calc(100vh - 92px);
   min-height: 520px;
   align-items: stretch;
 }
 @media (max-width: 1100px) {
-  .script-grid { grid-template-columns: 1fr; height: auto; }
+  .script-grid { height: auto; }
 }
 /* 脚本 / 浏览器页的卡片统一成编排页那套 Semi 工作台质感：白底、8px 圆角、轻边框 */
 .script-grid .semi-card,
@@ -723,15 +712,7 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
    6. 面板专属 —— 浏览器自动化看板（工作流 / 步骤流程 / 原文）
    ============================================================ */
 
-.bw-grid {
-  display: grid;
-  grid-template-columns: minmax(200px, 250px) minmax(360px, 1fr) minmax(260px, 360px);
-  gap: 14px;
-  align-items: start;
-}
-@media (max-width: 1100px) {
-  .bw-grid { grid-template-columns: 1fr; }
-}
+.bw-grid { align-items: stretch; }
 .bw-list { display: flex; flex-direction: column; }
 .bw-list .semi-card-body { display: flex; flex-direction: column; padding: 0; }
 .bw-list .cli-hint { margin-top: 8px; padding: 0 12px 10px; }
@@ -877,20 +858,8 @@ table.levels tbody tr:last-child td { border-bottom: 0; }
 .bw-run-bar { flex-wrap: wrap; justify-content: flex-end; }
 .bw-mode-help { color: #4e5969; cursor: help; }
 
-/* ---- 编排画布（参考 coze 工作流编辑器：资源面板 / 画布 / 节点配置） ---- */
-.oc-grid {
-  display: grid;
-  grid-template-columns: minmax(170px, 210px) minmax(200px, 250px) minmax(420px, 1fr) minmax(260px, 320px);
-  gap: 12px;
-  align-items: start;
-}
-@media (max-width: 1400px) {
-  .oc-grid { grid-template-columns: minmax(170px, 210px) minmax(200px, 250px) minmax(380px, 1fr); }
-  .oc-inspector { grid-column: 1 / -1; }
-}
-@media (max-width: 1100px) {
-  .oc-grid { grid-template-columns: 1fr; }
-}
+/* ---- 编排画布（参考 coze 工作流编辑器：编排列表 / 资源 / 画布 / 节点配置） ---- */
+.oc-grid { align-items: stretch; }
 .oc-flows .semi-card-body { display: flex; flex-direction: column; padding: 8px; }
 .oc-flow-meta { font-size: 11px; margin-top: 2px; }
 .oc-res .semi-card-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
@@ -1594,3 +1563,75 @@ body {
 /* .oc-fg-canvas > div 原本给 FlowGram 根容器撑满；提示层不能跟着被拉满，否则白底会盖住画布 */
 .oc-fg-canvas > .oc-fg-empty,
 .oc-fg-canvas > .oc-fg-hint { width: auto; height: auto; }
+
+/* ---- 工作台分栏（SplitLayout）：模块之间只隔一条可拖的 1px 线，不再是一张张卡片岛屿 ---- */
+.split-grid {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--soft-2);
+  border-radius: 4px;
+}
+.split-grid.is-resizing { user-select: none; cursor: col-resize; }
+.split-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.split-pane > * { min-width: 0; }
+.split-pane > .semi-card,
+.split-pane > .script-side-col > .semi-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.split-pane > .script-side-col { flex: 1 1 auto; min-height: 0; gap: 0; }
+.split-grid .panel-bar {
+  border: 0;
+  border-bottom: 1px solid var(--soft-2);
+  border-radius: 0;
+  background: transparent;
+}
+.split-grid .oc-canvas { border: 0; border-radius: 0; }
+.split-sep {
+  position: relative;
+  flex: 0 0 1px;
+  align-self: stretch;
+  background: var(--soft-2);
+  cursor: col-resize;
+  touch-action: none;
+  /* 高于 FlowGram 画布层（z-index: 10）与画布提示层，避免 1px 线被画布盖住点不到 */
+  z-index: 50;
+  outline: none;
+}
+/* 命中区比可见线宽：左右各外扩 5px，鼠标不用精准瞄 1px */
+.split-sep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  right: -5px;
+  cursor: col-resize;
+}
+.split-sep:hover,
+.split-sep:focus-visible,
+.split-sep.is-dragging {
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.split-sep:focus-visible { outline: 1px solid var(--theme); outline-offset: 2px; }
+
+@media (max-width: 1100px) {
+  .split-grid { flex-direction: column; }
+  .split-pane { flex: 1 1 auto !important; width: auto !important; }
+  .split-pane:not(:first-child) { border-top: 1px solid var(--soft-2); }
+  .split-sep { display: none; }
+}

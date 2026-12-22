@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Input, Tag } from 'antd';
 import { CliHints } from '../../components/CliHints.js';
 import { DragHandle, FilterBox, useDragSort, useListOrder } from '../../components/list.js';
+import { SplitLayout, type SplitPaneSpec } from '../../components/split.js';
 import { useToast, useDialog } from '../../components/ui.jsx';
 import { useStore } from '../../store.jsx';
 import { LogoPreview, SCHEME_PREVIEW } from './logo-preview.js';
@@ -24,6 +25,13 @@ import type { OptionIssue, OptionValues } from './option-form.js';
 import type { MODULES } from '../../../../runtime/registry.js';
 import type { TypedClient } from '../../../../runtime/types/client.js';
 import type { OptionSpec, TemplateMeta } from '../../../../core/templates.js';
+
+// 主页面三栏（模板列表 / 选项表单 / 预览）：表单是弹性主栏，列宽可拖分隔线调整并持久化。
+const PANES: readonly SplitPaneSpec[] = [
+  { key: 'templates', label: '模板', width: 240, min: 190, max: 360 },
+  { key: 'options', label: '选项', min: 320 },
+  { key: 'preview', label: '预览', width: 300, min: 220, max: 420 },
+];
 
 type C = TypedClient<typeof MODULES>;
 type DescribeResult = Awaited<ReturnType<C['template.describe']>>;
@@ -254,7 +262,7 @@ export default function CreateView() {
       {/* useDialog 的弹窗 DOM 必须由调用方渲染——不渲染 node，dialog() 的
           Promise 永远不会 resolve，按钮就"点了没反应" */}
       {dialogNode}
-      <div className="create-grid">
+      <SplitLayout className="create-grid" storage="create" panes={PANES}>
       {/* ---- 左：模板选择 ---- */}
       <Card size="small" title="模板">
         <FilterBox
@@ -405,7 +413,7 @@ export default function CreateView() {
           )}
         </div>
       </Card>
-      </div>
+      </SplitLayout>
     </>
   );
 }
