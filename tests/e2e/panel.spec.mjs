@@ -92,8 +92,9 @@ test('浏览器页：YAML 工作流看板渲染步骤卡片与原文', async ({ 
   await nav(page).getByRole('button', { name: '浏览器', exact: true }).click();
   const main = page.locator('main.content');
   await expect(main).toContainText('rivexport-convert');
-  // 内置流程 9 步：探针 + 条件登录 + 上传 + 点击转换
-  await expect(page.locator('.bw-step')).toHaveCount(9);
+  await page.getByRole('button', { name: /rivexport-convert/ }).click();
+  // 内置流程 10 步：探针 + 条件登录 + 上传 + 点击转换
+  await expect(page.locator('.bw-step')).toHaveCount(10);
   await expect(main).toContainText('打开 RivExport');
   await expect(main).toContainText('{{needsLogin}} == 1');
   await expect(page.locator('.bw-source')).toContainText('action: open');
@@ -115,7 +116,7 @@ test('浏览器页：有头/无头开关生效并在刷新后保留', async ({ p
   await page.reload();
   await expect(page.locator('.bw-run-bar')).toBeVisible();
   await expect(
-    page.locator('.bw-run-bar .ant-segmented-item-selected'),
+    page.locator('.bw-run-bar .bw-seg-btn.is-active'),
   ).toContainText('有头');
   await expect(page.locator('.bw-node-meta')).toContainText('有头（本次选择）');
 

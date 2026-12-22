@@ -1,9 +1,9 @@
-// 浏览器流程变量表单（antd 控件）：把 workflow.vars 的声明渲染成真实表单字段。
+// 浏览器流程变量表单（Semi UI 控件）：把 workflow.vars 的声明渲染成真实表单字段。
 //
 // 此前 dry 里的 vars 只是一串只读 Tag，想改变量只能去 CLI 敲 --set k=v。
 // 现在每个声明过的变量都是普通表单项；没声明的变量给「名字 + 值」两栏。
 // token 拼装与空值语义在 vars-form-model.ts（与 CLI parseSet 对接）。
-import { Input, Switch, Tooltip } from 'antd';
+import { Input, Switch, Tooltip } from '@douyinfe/semi-ui';
 import { useMemo, useState } from 'react';
 import { inferBoolVars, isTruthy } from './vars-form-model.js';
 
@@ -25,7 +25,7 @@ export function VarForm({ vars, values, onValue }: Props) {
         <div className="bw-var-grid">
           {keys.map((k) => (
             <label key={k} className="bw-var-row">
-              <Tooltip title={`流程默认值：${vars[k] || '（空）'}`}>
+              <Tooltip content={`流程默认值：${vars[k] || '（空）'}`}>
                 <span className="bw-var-label mono">{k}</span>
               </Tooltip>
               {boolVars[k] ? (
@@ -40,7 +40,7 @@ export function VarForm({ vars, values, onValue }: Props) {
                   size="small"
                   value={values[k] ?? ''}
                   placeholder={vars[k] || '（留空用默认值）'}
-                  onChange={(e) => onValue(k, e.target.value)}
+                  onChange={(v) => onValue(k, v)}
                   aria-label={`变量 ${k}`}
                   spellCheck={false}
                 />
@@ -54,16 +54,16 @@ export function VarForm({ vars, values, onValue }: Props) {
           size="small"
           value={customName}
           placeholder="新增变量名"
-          onChange={(e) => setCustomName(e.target.value)}
+          onChange={(v) => setCustomName(v)}
           aria-label="新增变量名"
         />
         <Input
           size="small"
           value={values[customName.trim()] ?? ''}
           placeholder="变量值"
-          onChange={(e) => {
+          onChange={(v) => {
             const name = customName.trim();
-            if (name) onValue(name, e.target.value);
+            if (name) onValue(name, v);
           }}
           disabled={!customName.trim()}
           aria-label="新增变量值"

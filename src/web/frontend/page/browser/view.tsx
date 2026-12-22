@@ -4,9 +4,11 @@
 // - show：原文（YAML/JSON）与元信息
 // - dry：插值后的步骤预览（不启动浏览器）
 // - run：真跑，结果按节点/步骤顺序贴回看板（需要放宽超时，见 RUN_TIMEOUT_MS）
+//
+// 组件库：Semi UI + lucide 图标，与编排页同一套工作台风格（去掉 antd 灰阶感）。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Empty, Popconfirm, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
-import { InfoCircleOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Banner, Button, Card, Empty, Popconfirm, Space, Spin, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { Info, Play, RefreshCw } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
 import { useStore } from '../../store.js';
 import { StepCard } from './step-card.js';
@@ -168,15 +170,24 @@ export default function BrowserView() {
     <div className="bw-grid">
       <Card
         className="bw-list"
-        size="small"
-        title="工作流"
-        extra={
-          <Space size={4}>
-            <Badge count={items.length} showZero color="#8b9096" />
-            <Tooltip title="刷新列表与当前流程">
-              <Button size="small" icon={<ReloadOutlined />} onClick={() => setNonce((n) => n + 1)} />
-            </Tooltip>
-          </Space>
+        title={
+          <span className="bw-title">
+            <span>工作流</span>
+            <Tag className="bw-count" size="small" color="blue">
+              {items.length}
+            </Tag>
+          </span>
+        }
+        headerExtraContent={
+          <Tooltip content="刷新列表与当前流程">
+            <Button
+              size="small"
+              theme="borderless"
+              icon={<RefreshCw size={14} />}
+              onClick={() => setNonce((n) => n + 1)}
+              aria-label="刷新列表与当前流程"
+            />
+          </Tooltip>
         }
       >
         {items.map((w) => (
@@ -187,7 +198,9 @@ export default function BrowserView() {
           >
             <div className="tpl-name bw-wf-name">
               <span>{w.name}</span>
-              <Tag className="bw-format">{w.format.toUpperCase()}</Tag>
+              <Tag className="bw-format" size="small" color="blue">
+                {w.format.toUpperCase()}
+              </Tag>
             </div>
             <div className="tpl-desc muted">
               {w.error ? `✘ ${w.error}` : w.description || '（无描述）'}
@@ -198,34 +211,41 @@ export default function BrowserView() {
           </button>
         ))}
         {!items.length && (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="暂无浏览器工作流"
-            style={{ margin: '24px 0' }}
-          />
+          <Empty description="暂无浏览器工作流" style={{ margin: '24px 0' }} />
         )}
         <CliHints module="browser" />
       </Card>
 
       <Card
-        size="small"
+        className="bw-board-card"
         title={
           <span className="bw-title">
             <span>步骤看板</span>
             {dry && <span className="bw-title-name mono">{dry.workflow}</span>}
           </span>
         }
-        extra={
-          <Space size={8} className="bw-run-bar">
-            <Segmented
-              size="small"
-              aria-label="浏览器运行模式"
-              value={ui.browserMode}
-              options={MODE_OPTIONS.map((o) => ({ ...o }))}
-              onChange={(v) => patchUi({ browserMode: v as 'auto' | 'headless' | 'headed' })}
-            />
+        headerExtraContent={
+          <Space spacing={8} className="bw-run-bar">
+            <div className="bw-seg" role="group" aria-label="浏览器运行模式">
+              {MODE_OPTIONS.map((o) => {
+                const active = ui.browserMode === o.value;
+                return (
+                  <Button
+                    key={o.value}
+                    size="small"
+                    className={'bw-seg-btn' + (active ? ' is-active' : '')}
+                    theme={active ? 'solid' : 'borderless'}
+                    type={active ? 'primary' : 'tertiary'}
+                    aria-pressed={active}
+                    onClick={() => patchUi({ browserMode: o.value })}
+                  >
+                    {o.label}
+                  </Button>
+                );
+              })}
+            </div>
             <Tooltip
-              title={
+              content={
                 defaultMode
                   ? `「跟随默认」= 服务端当前：${modeText(defaultMode.headless)}` +
                     `（${sourceText(defaultMode.source)}` +
@@ -234,11 +254,11 @@ export default function BrowserView() {
                   : '跟随服务端默认（环境变量 / 启动参数 / 流程配置）'
               }
             >
-              <InfoCircleOutlined className="bw-mode-help" />
+              <Info size={14} className="bw-mode-help" aria-label="模式说明" />
             </Tooltip>
             <Popconfirm
               title="运行这个工作流？"
-              description={
+              content={
                 '会启动真实浏览器并按步骤访问站点；请确认文件与账号。' +
                 (modeOverride === undefined ? '' : ` 本次模式：${modeText(modeOverride)}。`)
               }
@@ -248,9 +268,10 @@ export default function BrowserView() {
               onConfirm={() => void run()}
             >
               <Button
+                theme="solid"
                 type="primary"
                 size="small"
-                icon={<PlayCircleOutlined />}
+                icon={<Play size={14} />}
                 loading={running}
                 disabled={!sel}
               >
@@ -260,18 +281,14 @@ export default function BrowserView() {
           </Space>
         }
       >
-        {err && <Alert type="error" showIcon message={err} style={{ marginBottom: 10 }} />}
+        {err && <Banner type="danger" description={err} closeIcon={null} style={{ marginBottom: 10 }} />}
         {loading && (
           <div className="bw-loading">
             <Spin size="small" /> <span className="muted">读取流程…</span>
           </div>
         )}
         {!loading && !dry && (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="选一个工作流查看步骤看板"
-            style={{ margin: '24px 0' }}
-          />
+          <Empty description="选一个工作流查看步骤看板" style={{ margin: '24px 0' }} />
         )}
         {!loading && dry && (
           <div className="bw-board">
@@ -284,11 +301,11 @@ export default function BrowserView() {
               <VarForm vars={declaredVars} values={varValues} onValue={setVarValue} />
             </div>
             {runRes && (
-              <Alert
-                type={runRes.ok ? 'success' : 'error'}
-                showIcon
+              <Banner
+                type={runRes.ok ? 'success' : 'danger'}
+                closeIcon={null}
                 style={{ marginBottom: 10 }}
-                message={runRes.ok ? '运行完成' : `运行失败：${runRes.error ?? '未知错误'}`}
+                description={runRes.ok ? '运行完成' : `运行失败：${runRes.error ?? '未知错误'}`}
               />
             )}
             {dry.nodes.map((node) => {
@@ -300,29 +317,30 @@ export default function BrowserView() {
                   className={'bw-node' + (nodeSkipped ? ' is-skipped' : '')}
                 >
                   <div className="bw-node-head">
-                    <Tag className="bw-node-type">{NODE_LABEL[node.type] ?? node.type}</Tag>
+                    <Tag className="bw-node-type" size="small" color={node.type === 'browser' ? 'green' : 'purple'}>
+                      {NODE_LABEL[node.type] ?? node.type}
+                    </Tag>
                     <code className="bw-node-id">{node.id}</code>
-                    {node.when && <Tag className="bw-when">当 {node.when}</Tag>}
-                    {nodeSkipped && <Tag>已跳过</Tag>}
+                    {node.when && <Tag className="bw-when" size="small" color="orange">当 {node.when}</Tag>}
+                    {nodeSkipped && <Tag size="small">已跳过</Tag>}
                     {nodeRun && (
-                      <span className="bw-node-result">
-                        <Badge
-                          status={
-                            nodeRun.status === 'ok'
-                              ? 'success'
-                              : nodeRun.status === 'failed'
-                                ? 'error'
-                                : 'default'
-                          }
-                          text={
-                            nodeRun.status === 'ok'
-                              ? '已完成'
-                              : nodeRun.status === 'failed'
-                                ? '失败'
-                                : '跳过'
-                          }
-                        />
-                      </span>
+                      <Tag
+                        className="bw-node-result"
+                        size="small"
+                        color={
+                          nodeRun.status === 'ok'
+                            ? 'green'
+                            : nodeRun.status === 'failed'
+                              ? 'red'
+                              : 'grey'
+                        }
+                      >
+                        {nodeRun.status === 'ok'
+                          ? '已完成'
+                          : nodeRun.status === 'failed'
+                            ? '失败'
+                            : '跳过'}
+                      </Tag>
                     )}
                     {node.browser && (
                       <span className="bw-node-meta muted">
@@ -370,22 +388,18 @@ export default function BrowserView() {
       </Card>
 
       <Card
-        size="small"
+        className="bw-source-card"
         title={
           <span className="bw-title">
             <span>原文</span>
-            {show && <Tag className="bw-format">{show.format.toUpperCase()}</Tag>}
+            {show && <Tag className="bw-format" size="small" color="blue">{show.format.toUpperCase()}</Tag>}
           </span>
         }
       >
         {show ? (
           <pre className="bw-source">{show.text}</pre>
         ) : (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="选一个工作流查看原文"
-            style={{ margin: '24px 0' }}
-          />
+          <Empty description="选一个工作流查看原文" style={{ margin: '24px 0' }} />
         )}
       </Card>
     </div>

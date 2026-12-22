@@ -6,8 +6,9 @@
 // 界面上按脚本类型只亮其中一个按钮，避免「点错了才发现跑不了」。
 //
 // 本文件只负责「怎么摆」；状态与动作在 use-workbench.ts。
-import { Badge, Button, Card, Empty, Select, Space, Tooltip } from 'antd';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+// 组件库：Semi UI + lucide 图标，与编排页同一套工作台风格。
+import { Button, Card, Empty, Select, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { Plus, RefreshCw } from 'lucide-react';
 import { CliHints } from '../../components/CliHints.js';
 import { ScriptEditor, KindHeader } from './editor.js';
 import { ScriptSide } from './side-panel.js';
@@ -20,17 +21,26 @@ export default function ScriptView() {
     <div className="script-grid">
       <Card
         className="script-list"
-        size="small"
-        title="脚本"
-        extra={
-          <Space size={4}>
-            <Badge count={wb.scripts.length} showZero color="#8b9096" />
-            <Tooltip title="新建脚本">
-              <Button size="small" icon={<PlusOutlined />} onClick={wb.create} disabled={wb.working} />
-            </Tooltip>
-          </Space>
+        title={
+          <span className="bw-title">
+            <span>脚本</span>
+            <Tag className="bw-count" size="small" color="blue">
+              {wb.scripts.length}
+            </Tag>
+          </span>
         }
-        styles={{ body: { padding: 0, overflow: 'auto', flex: 1, minHeight: 0 } }}
+        headerExtraContent={
+          <Tooltip content="新建脚本">
+            <Button
+              size="small"
+              theme="borderless"
+              icon={<Plus size={14} />}
+              onClick={wb.create}
+              disabled={wb.working}
+              aria-label="新建脚本"
+            />
+          </Tooltip>
+        }
       >
         {wb.grouped.map(([kind, list]) => (
           <div key={kind}>
@@ -48,7 +58,7 @@ export default function ScriptView() {
           </div>
         ))}
         {!wb.scripts.length && (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无脚本，点「新建」开始" style={{ margin: '24px 0' }} />
+          <Empty description="暂无脚本，点「新建」开始" style={{ margin: '24px 0' }} />
         )}
         <CliHints module="script" />
       </Card>
@@ -80,15 +90,21 @@ export default function ScriptView() {
           <span className="panel-bar-label">装载面板</span>
           <Select
             size="small"
-            allowClear
+            showClear
             value={wb.panel || undefined}
             placeholder="不装面板"
-            onChange={(v) => wb.setPanel(v ?? '')}
-            options={wb.sharedPanels.map((s) => ({ value: s.name, label: s.name }))}
+            onChange={(v) => wb.setPanel(String(v ?? ''))}
+            optionList={wb.sharedPanels.map((s) => ({ value: s.name, label: s.name }))}
             style={{ flex: 1, minWidth: 0 }}
           />
-          <Tooltip title="刷新运行台账">
-            <Button size="small" type="text" icon={<ReloadOutlined />} onClick={() => void wb.loadRuns()} />
+          <Tooltip content="刷新运行台账">
+            <Button
+              size="small"
+              theme="borderless"
+              icon={<RefreshCw size={14} />}
+              onClick={() => void wb.loadRuns()}
+              aria-label="刷新运行台账"
+            />
           </Tooltip>
         </div>
         <ScriptSide

@@ -4,14 +4,9 @@
 //   脚本是要写的东西，textarea 没有缩进、没有括号匹配、没有行号、出错也不标行——
 //   用户只能「写完再猜」。CM6 这几样都是现成的，且体积按需（只装 js 语言包）。
 //
-// 组件库：antd + @uiw/react-codemirror（token 见 components/theme.tsx）。
-import { Badge, Button, Tooltip } from 'antd';
-import {
-  DeleteOutlined,
-  PlayCircleOutlined,
-  SaveOutlined,
-  ThunderboltOutlined,
-} from '@ant-design/icons';
+// 组件库：Semi UI + lucide 图标（视觉与编排页统一）+ @uiw/react-codemirror。
+import { Button, Card, Space, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { Play, Save, Trash2, Zap } from 'lucide-react';
 import CodeMirror from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
 import { Copyable } from '../../components/ui.jsx';
@@ -47,6 +42,12 @@ const KIND_LABEL: Record<ScriptInfo['kind'], string> = {
   shared: '共享面板',
 };
 
+const KIND_COLOR: Record<ScriptInfo['kind'], 'blue' | 'green' | 'orange'> = {
+  long: 'blue',
+  short: 'green',
+  shared: 'orange',
+};
+
 export function ScriptEditor({
   selected,
   kind,
@@ -75,18 +76,29 @@ export function ScriptEditor({
   const canRunSandbox = Boolean(selected) && isShort;
 
   return (
-    <div className="card script-editor">
-      <div className="colhead">
-        <span className="mono editor-title">
-          {selected ? `${selected}.mjs` : '脚本编辑器'}
-          {kind && <Badge status={isShared ? 'warning' : 'default'} text={KIND_LABEL[kind]} />}
+    <Card
+      className="script-editor"
+      title={
+        <span className="editor-title">
+          <span className="mono">{selected ? `${selected}.mjs` : '脚本编辑器'}</span>
+          {kind && (
+            <Tag size="small" color={KIND_COLOR[kind]}>
+              {KIND_LABEL[kind]}
+            </Tag>
+          )}
+          {dirty && (
+            <Tag size="small" color="orange">
+              未保存
+            </Tag>
+          )}
         </span>
-        <span className="acts">
-          {dirty && <Badge status="error" text="未保存" />}
-          <Tooltip title="保存（Ctrl/Cmd+S）">
+      }
+      headerExtraContent={
+        <Space spacing={6}>
+          <Tooltip content="保存（Ctrl/Cmd+S）">
             <Button
               size="small"
-              icon={<SaveOutlined />}
+              icon={<Save size={14} />}
               onClick={onSave}
               disabled={!selected || !dirty || working}
             >
@@ -96,20 +108,22 @@ export function ScriptEditor({
           {/* 两个运行入口是互斥的：长脚本只能在 Node 里跑，短脚本只能在沙箱里跑。
               同时给两个按钮只会让人点错——所以按类型只亮一个。 */}
           {isShort ? (
-            <Tooltip title="在沙箱（QuickJS）里跑：无 fs / 无网络 / 有超时与内存上限（Ctrl/Cmd+Enter）">
+            <Tooltip content="在沙箱（QuickJS）里跑：无 fs / 无网络 / 有超时与内存上限（Ctrl/Cmd+Enter）">
               <Button
                 size="small"
+                theme="solid"
                 type="primary"
-                icon={<ThunderboltOutlined />}
+                icon={<Zap size={14} />}
                 onClick={onSandbox}
                 disabled={!canRunSandbox || working}
+                loading={busy === 'sandbox'}
               >
                 {busy === 'sandbox' ? '沙箱运行中…' : '沙箱运行'}
               </Button>
             </Tooltip>
           ) : (
             <Tooltip
-              title={
+              content={
                 isShared
                   ? '共享面板只声明、不作入口；由脚本或沙箱装载'
                   : '在 Node 子进程里跑：可用 fs / 网络 / 面板里的 async 函数（Ctrl/Cmd+Enter）'
@@ -117,21 +131,31 @@ export function ScriptEditor({
             >
               <Button
                 size="small"
+                theme="solid"
                 type="primary"
-                icon={<PlayCircleOutlined />}
+                icon={<Play size={14} />}
                 onClick={onRun}
                 disabled={!canRunNode || working}
+                loading={busy === 'run'}
               >
                 {busy === 'run' ? '运行中…' : '运行'}
               </Button>
             </Tooltip>
           )}
-          <Tooltip title="删除脚本">
-            <Button size="small" danger icon={<DeleteOutlined />} onClick={onDelete} disabled={!selected || working} />
+          <Tooltip content="删除脚本">
+            <Button
+              size="small"
+              type="danger"
+              theme="light"
+              icon={<Trash2 size={14} />}
+              onClick={onDelete}
+              disabled={!selected || working}
+              aria-label="删除脚本"
+            />
           </Tooltip>
-        </span>
-      </div>
-
+        </Space>
+      }
+    >
       {err && <div className="empty bad">{err}</div>}
       {!selected && !err && <div className="empty">← 选一个脚本，或点左上角「新建」。</div>}
 
@@ -170,7 +194,7 @@ export function ScriptEditor({
           </div>
         </>
       )}
-    </div>
+    </Card>
   );
 }
 

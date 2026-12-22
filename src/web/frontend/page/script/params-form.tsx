@@ -8,8 +8,8 @@
 // 没声明参数的脚本退回「自定义参数」的 名字 + 值 两栏——仍然按「值」的方式给
 // （比如 "D:\proj"），不要求用户懂 -- 语法。
 //
-// 组件库：antd（token 见 components/theme.tsx）。
-import { Input, InputNumber, Select, Switch } from 'antd';
+// 组件库：Semi UI + lucide 图标，与编排页同一套工作台风格。
+import { Input, InputNumber, Select, Switch } from '@douyinfe/semi-ui';
 import type { ScriptParam } from '../../../../core/script/params.js';
 
 interface Props {
@@ -64,8 +64,8 @@ export function ParamsForm({
                     id={id}
                     value={v || undefined}
                     placeholder={p.default || '请选择'}
-                    onChange={(nv) => onValue(p.name, nv)}
-                    options={(p.options ?? []).map((o) => ({ value: o, label: o }))}
+                    onChange={(nv) => onValue(p.name, String(nv ?? ''))}
+                    optionList={(p.options ?? []).map((o) => ({ value: o, label: o }))}
                     style={{ width: '100%' }}
                     aria-label={p.name}
                   />
@@ -75,7 +75,7 @@ export function ParamsForm({
                     id={id}
                     value={v === '' ? undefined : Number(v)}
                     placeholder={p.default || '请输入数字'}
-                    onChange={(nv) => onValue(p.name, nv === null ? '' : String(nv))}
+                    onChange={(nv) => onValue(p.name, nv === '' || nv === undefined || nv === null ? '' : String(nv))}
                     style={{ width: '100%' }}
                     aria-label={p.name}
                   />
@@ -85,7 +85,7 @@ export function ParamsForm({
                     id={id}
                     value={v}
                     placeholder={p.default || '请输入'}
-                    onChange={(e) => onValue(p.name, e.target.value)}
+                    onChange={(nv) => onValue(p.name, nv)}
                     spellCheck={false}
                     aria-label={p.name}
                   />
@@ -102,7 +102,7 @@ export function ParamsForm({
         <Input
           size="small"
           value={customName}
-          onChange={(e) => onCustomName(e.target.value)}
+          onChange={(v) => onCustomName(v)}
           placeholder="参数名（可留空）"
           aria-label="自定义参数名"
           style={{ width: 160 }}
@@ -110,7 +110,7 @@ export function ParamsForm({
         <Input
           size="small"
           value={customValue}
-          onChange={(e) => onCustomValue(e.target.value)}
+          onChange={(v) => onCustomValue(v)}
           placeholder={params.length ? '额外值（可留空）' : '参数值，例如 D:\\proj'}
           spellCheck={false}
           aria-label="自定义参数值"

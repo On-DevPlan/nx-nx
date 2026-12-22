@@ -1,9 +1,21 @@
 // 一个步骤卡片：动作徽标 + 人话提示 + 标签 + 条件 + 字段键值 + 运行结果。
 // 只负责渲染，不取数；数据来自 `browser dry`（插值后）与 `browser run`（结果）。
-import { Badge, Tag, Tooltip } from 'antd';
+//
+// 组件库：Semi UI Tag/Tooltip，与编排页同一套配色（动作 tone → 彩色标签/左条）。
+import { Tag, Tooltip } from '@douyinfe/semi-ui';
 import type { BrowserStep } from '../../../../core/browser/schema.js';
 import type { StepReport } from '../../../../core/browser/driver.js';
 import { STEP_FIELDS, formatStepValue, metaOf } from './step-meta.js';
+
+const TONE_COLOR: Record<string, 'indigo' | 'blue' | 'green' | 'orange' | 'purple' | 'cyan' | 'grey'> = {
+  navy: 'indigo',
+  blue: 'blue',
+  green: 'green',
+  amber: 'orange',
+  violet: 'purple',
+  teal: 'cyan',
+  slate: 'grey',
+};
 
 export interface StepCardProps {
   index: number;
@@ -37,23 +49,28 @@ export function StepCard({ index, step, result, dimmed }: StepCardProps) {
       </div>
       <div className="bw-step-body">
         <div className="bw-step-head">
-          <Tag className="bw-action">{step.action}</Tag>
+          <Tag className="bw-action" size="small" color={TONE_COLOR[meta.tone] ?? 'grey'}>
+            {step.action}
+          </Tag>
           {meta.hint && <span className="bw-step-hint muted">{meta.hint}</span>}
           {step.label && <span className="bw-step-label">{step.label}</span>}
           {step.when && (
-            <Tooltip title="条件不满足时跳过本步骤">
-              <Tag className="bw-when">当 {step.when}</Tag>
+            <Tooltip content="条件不满足时跳过本步骤">
+              <Tag className="bw-when" size="small" color="orange">
+                当 {step.when}
+              </Tag>
             </Tooltip>
           )}
           <span className="bw-step-status">
             {result &&
               (skippedByWhen ? (
-                <Badge status="default" text="跳过" />
+                <Tag size="small" color="grey">
+                  跳过
+                </Tag>
               ) : (
-                <Badge
-                  status={result.ok ? 'success' : 'error'}
-                  text={result.ok ? `ok · ${result.durationMs}ms` : '失败'}
-                />
+                <Tag size="small" color={result.ok ? 'green' : 'red'}>
+                  {result.ok ? `ok · ${result.durationMs}ms` : '失败'}
+                </Tag>
               ))}
           </span>
         </div>
