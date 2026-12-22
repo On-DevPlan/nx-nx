@@ -66,6 +66,81 @@ export function connectEdge(flow: Orchestration, from: string, to: string): Orch
   return { ...flow, edges: [...flow.edges, { from, to }] };
 }
 
+/**
+ * 拖线重建单链时的节点顺序：
+ *   - 链路完整时直接用 chainOrder；
+ *   - 链路被删断（有孤立节点 / 多段）时，按现有连线把各段串起来，再按节点数组顺序补上孤立节点，
+ *     这样把两段接起来时不会打乱段内已有顺序。
+ */
+function relinkOrder(flow: Orchestration): string[] {
+  try {
+    return chainOrder(flow).map((n) => n.id);
+  } catch {
+    const ids = new Set(flow.nodes.map((n) => n.id));
+    const out = new Map<string, string>();
+    const inc = new Set<string>();
+    for (const e of flow.edges) {
+      if (!ids.has(e.from) || !ids.has(e.to) || e.from === e.to) continue;
+      if (out.has(e.from) || inc.has(e.to)) continue;
+      out.set(e.from, e.to);
+      inc.add(e.to);
+    }
+    const order: string[] = [];
+    const seen = new Set<string>();
+    for (const n of flow.nodes) {
+      if (inc.has(n.id) || seen.has(n.id)) continue;
+      let cur: string | undefined = n.id;
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        order.push(cur);
+        cur = out.get(cur);
+      }
+    }
+    for (const n of flow.nodes) {
+      if (seen.has(n.id)) continue;
+      seen.add(n.id);
+      order.push(n.id);
+    }
+    return order;
+  }
+}
+
+/**
+ * 拖线校验 + 语义：把 from 的下一站接成 to（「重新接线」）。
+ *
+ * 单链约束下每个节点本来就只能一出一进，所以拖线不是加法而是重排：
+ * 把 to 从当前位置移到 from 后面，其余节点相对顺序不变，再按新顺序重建连线。
+ * 这样已连好的节点之间也能直接拖线改顺序，结果永远是一条合法单链。
+ * 不合法（自连 / 节点不存在 / 这条边已在）返回可直接展示的原因。
+ */
+export function relinkError(flow: Orchestration, from: string, to: string): string | null {
+  if (from === to) return '节点不能连到自己';
+  const a = flow.nodes.find((n) => n.id === from);
+  const b = flow.nodes.find((n) => n.id === to);
+  if (!a) return `节点不存在: ${from}`;
+  if (!b) return `节点不存在: ${to}`;
+  if (flow.edges.some((e) => e.from === from && e.to === to)) {
+    return `连线已存在：${label(a)} → ${label(b)}`;
+  }
+  return null;
+}
+
+/** 拖线落点：按 relinkError 校验通过后把 to 挪到 from 后面并重建单链。 */
+export function relinkEdge(flow: Orchestration, from: string, to: string): Orchestration {
+  const err = relinkError(flow, from, to);
+  if (err) throw badInput(err);
+  const order = relinkOrder(flow).filter((id) => id !== to);
+  const at = order.indexOf(from);
+  order.splice(at + 1, 0, to);
+  const edges: OrchestrationEdge[] = [];
+  for (let i = 0; i + 1 < order.length; i += 1) {
+    const a = order[i];
+    const b = order[i + 1];
+    if (a && b) edges.push({ from: a, to: b });
+  }
+  return { ...flow, edges };
+}
+
 /** to 沿出边能否走到 target？用于连接前的成环检测。 */
 export function reaches(flow: Orchestration, from: string, target: string): boolean {
   const out = new Map(flow.edges.map((e) => [e.from, e.to]));

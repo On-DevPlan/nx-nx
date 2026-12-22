@@ -1545,3 +1545,52 @@ body {
 /* 画布连线统一成中性灰，避免 FlowGram 默认蓝紫色块 */
 .oc-fg-canvas .gedit-flow-activity-edge path,
 .oc-fg-canvas [data-testid="sdk.workflow.canvas.line"] path { stroke: #9aa0a6 !important; }
+
+/* 拖线交互：端口圆点放大/加深，空画布与画布内操作提示（§7 覆盖 FlowGram 默认蓝紫端口） */
+.oc-fg-canvas .oc-port .bg-circle {
+  transform: scale(0.85);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--soft-2);
+}
+.oc-fg-canvas .oc-port .bg { transform: scale(0.42); background: #7e858e; }
+.oc-fg-canvas .oc-port.linked .bg { background: var(--ink); }
+.oc-fg-canvas .oc-port.hovered .bg { transform: scale(1); background: var(--ink); }
+.oc-fg-canvas .oc-port.hovered .bg-circle { box-shadow: 0 0 0 1px var(--ink); }
+.oc-fg-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: none;
+}
+.oc-fg-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 12;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--mid);
+  background: var(--paper);
+  border: 1px solid var(--soft-2);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.oc-canvas-card .semi-card-body { position: relative; }
+.oc-hint-overlay {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 30;
+  max-width: 62%;
+}
+.oc-hint-overlay .semi-banner { margin: 0; }
+/* .oc-fg-canvas > div 原本给 FlowGram 根容器撑满；提示层不能跟着被拉满，否则白底会盖住画布 */
+.oc-fg-canvas > .oc-fg-empty,
+.oc-fg-canvas > .oc-fg-hint { width: auto; height: auto; }

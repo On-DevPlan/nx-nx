@@ -584,3 +584,47 @@ test('画布规则：validateConnect 给原因；availableVarsFor 只列上游�
   assert.ok(!keysForC.includes('c.output'), '不能引用自己的输出');
   assert.ok(!graph.availableVarsFor(flow, 'a').some((r) => r.kind === 'node'));
 });
+
+test('画布拖线重排：relinkEdge 总能产出合法单链（相邻/跨节点/断链补回/非法原因）', () => {
+  const flow = parseOrchestration(baseFlow()).flow;
+
+  // 已连好的链上跨节点拖线：把目标节点挪到源节点后面，其余相对顺序不变
+  const aToC = graph.relinkEdge(flow, 'a', 'c');
+  assert.deepEqual(
+    chainOrder(aToC).map((n) => n.id),
+    ['a', 'c', 'b'],
+  );
+  assert.deepEqual(aToC.edges, [
+    { from: 'a', to: 'c' },
+    { from: 'c', to: 'b' },
+  ]);
+
+  // 头尾反向拖：c → a 把 a 挪到 c 后面
+  const cToA = graph.relinkEdge(flow, 'c', 'a');
+  assert.deepEqual(
+    chainOrder(cToA).map((n) => n.id),
+    ['b', 'c', 'a'],
+  );
+
+  // 已有连线直接拖：提示已存在；自连与不存在节点给出原因
+  assert.match(graph.relinkError(flow, 'a', 'b'), /已存在/);
+  assert.match(graph.relinkError(flow, 'a', 'a'), /连到自己/);
+  assert.match(graph.relinkError(flow, 'a', 'zzz'), /节点不存在/);
+  assert.throws(() => graph.relinkEdge(flow, 'a', 'b'), /已存在/);
+
+  // 断链（删掉 b→c，c 孤立）时拖 b → c：按段顺序把 c 接回链尾
+  const broken = graph.removeEdge(flow, 'b', 'c');
+  const healed = graph.relinkEdge(broken, 'b', 'c');
+  assert.deepEqual(
+    chainOrder(healed).map((n) => n.id),
+    ['a', 'b', 'c'],
+  );
+
+  // 断成两段（删 a→b）时拖 c → a：把孤立的 a 接到 c 后面
+  const twoSeg = graph.removeEdge(flow, 'a', 'b');
+  const joined = graph.relinkEdge(twoSeg, 'c', 'a');
+  assert.deepEqual(
+    chainOrder(joined).map((n) => n.id),
+    ['b', 'c', 'a'],
+  );
+});

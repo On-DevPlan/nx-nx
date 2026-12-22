@@ -550,13 +550,11 @@ export default function OrchestrateView() {
         }
       >
         {err && <Banner type="danger" description={err} closeIcon={null} style={{ marginBottom: 8 }} />}
+        {/* 拖线过程中的提示浮在画布上，不占文档流，避免画布被顶下去导致拖线坐标错位 */}
         {hint && (
-          <Banner
-            type="warning"
-            description={hint}
-            onClose={() => setHint('')}
-            style={{ marginBottom: 8 }}
-          />
+          <div className="oc-hint-overlay">
+            <Banner type="warning" description={hint} onClose={() => setHint('')} />
+          </div>
         )}
         {loading && (
           <div className="bw-loading">

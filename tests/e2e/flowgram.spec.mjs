@@ -6,6 +6,31 @@ function nav(page) {
   return page.locator('aside.side .side-nav');
 }
 
+/** 在节点端口之间拖线（按住 source 端口中心拖到 target 端口中心再松手）。 */
+async function dragPort(page, fromId, toId) {
+  const from = await page.locator(`[data-port-entity-id="${fromId}"]`).boundingBox();
+  const to = await page.locator(`[data-port-entity-id="${toId}"]`).boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 25 });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+}
+
+/** 取第 idx 条连线曲线上的真实屏幕坐标（SVG 包围盒中点可能落在曲线外）。 */
+async function linePoint(page, idx = 0, frac = 0.5) {
+  return page.evaluate(
+    ([i, f]) => {
+      const el = document.querySelectorAll('.gedit-flow-activity-edge svg path')[i];
+      const pt = el.getPointAtLength(el.getTotalLength() * f);
+      const m = el.getScreenCTM();
+      return { x: m.a * pt.x + m.c * pt.y + m.e, y: m.b * pt.x + m.d * pt.y + m.f };
+    },
+    [idx, frac],
+  );
+}
+
 test('FlowGram 画布：删边 / 拖端口重连 / 单链保护 / 变量落盘', async ({ page }) => {
   await page.goto('/');
   await nav(page).getByRole('button', { name: '编排', exact: true }).click();
@@ -105,4 +130,67 @@ test('FlowGram 画布：节点间变量传递实测（内置案例 variable-pass
   await expect(page.getByTestId('run-outputs-n1')).toContainText('n1.token');
   await expect(page.getByTestId('run-outputs-n2')).toContainText('tok-42');
   await page.screenshot({ path: '.tool/present/49/e2e-variable-pass.png', fullPage: true });
+});
+
+test('FlowGram 画布：拖线重排单链 / 反向拖端口 / 拖线落空不删线', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/');
+  await nav(page).getByRole('button', { name: '编排', exact: true }).click();
+  const main = page.locator('main.content');
+
+  // 空画布给出操作提示，避免用户找不到从哪儿开始
+  await page.getByPlaceholder('新编排名（字母/数字/-_）').fill('e2e-fg-drag');
+  await main.getByRole('button', { name: '新建' }).click();
+  await expect(page.locator('[data-testid="oc-fg-empty"]')).toContainText('添加节点');
+  for (let i = 0; i < 3; i += 1) {
+    await page.locator('.oc-res-item', { hasText: 'sync-nx-skills' }).getByRole('button').click();
+  }
+  await expect(page.locator('.oc-node')).toHaveCount(3);
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(2);
+  await expect(page.locator('[data-testid="oc-fg-hint"]')).toContainText('拖圆点连线');
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n2 → n3');
+  await page.waitForTimeout(800);
+
+  // 拖已连好的端口：n1 输出 → n3 输入，把 n3 挪到 n1 后面（单链重排，不是报错）
+  await dragPort(page, 'port_output_n1_', 'port_input_n3_');
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(2);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n3 → n2');
+
+  // 拖已有连线到空白处：原线保留，不会「拖一下就没了」
+  const mid = await linePoint(page, 0, 0.5);
+  await page.mouse.move(mid.x, mid.y);
+  await page.waitForTimeout(300);
+  await page.mouse.down();
+  await page.mouse.move(mid.x + 140, mid.y + 120, { steps: 15 });
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(2);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n3 → n2');
+  // 保存：别给后续用例留下一堆 0 节点的空编排
+  await main.getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.oc-canvas-card')).not.toContainText('未保存');
+
+  // 反向拖端口：从输入端口拖到输出端口也能连线
+  await page.getByPlaceholder('新编排名（字母/数字/-_）').fill('e2e-fg-rev');
+  await main.getByRole('button', { name: '新建' }).click();
+  for (let i = 0; i < 2; i += 1) {
+    await page.locator('.oc-res-item', { hasText: 'sync-nx-skills' }).getByRole('button').click();
+  }
+  await expect(page.locator('.oc-node')).toHaveCount(2);
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(1);
+  await page.waitForTimeout(800);
+  const cut = await linePoint(page, 0, 0.5);
+  await page.mouse.click(cut.x, cut.y);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Delete');
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(0);
+
+  await dragPort(page, 'port_input_n2_', 'port_output_n1_');
+  await expect(page.locator('[data-testid="sdk.workflow.canvas.line"]')).toHaveCount(1);
+  await expect(page.locator('.oc-chain')).toContainText('n1 → n2');
+  await main.getByRole('button', { name: '保存' }).click();
+  await expect(page.locator('.oc-canvas-card')).not.toContainText('未保存');
+
+  await page.screenshot({ path: '.tool/present/56/e2e-drag-line.png' });
 });

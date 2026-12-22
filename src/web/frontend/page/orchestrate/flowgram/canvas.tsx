@@ -6,7 +6,8 @@
 //      FlowGram 文档与 flow prop 做双向同步，单链规则统一走 core/orchestrate/graph.ts；
 //   2. 节点只有 script / browser 两种，节点卡用 CanvasViewContext 读展示态；
 //   3. 交互能力：缩放/平移（内置）、小地图（minimap-plugin）、网格吸附（free-snap-plugin）、
-//      端口拖线（canAddLine 校验）、Delete 删节点/边、整理布局由外部改 flow 坐标驱动。
+//      双向端口拖线 / 拖已有连线改接（canAddLine 用 core 的 relinkError/relinkEdge 重排单链）、
+//      Delete 删节点/边、整理布局由外部改 flow 坐标驱动。
 import '@flowgram.ai/free-layout-editor/index.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,11 +22,11 @@ import {
 } from './index.js';
 import type { Orchestration } from '../../../../../core/orchestrate/schema.js';
 import {
-  connectEdge,
   moveNode,
+  relinkEdge,
+  relinkError,
   removeEdge,
   removeNode,
-  validateConnect,
 } from '../../../../../core/orchestrate/graph.js';
 import { CanvasViewContext, type CanvasViewState } from './context.js';
 import { OcNodeRender } from './node-render.js';
@@ -165,7 +166,8 @@ export function Canvas({ flow, order, selected, runById, onSelect, onChange, onH
     for (const ev of events) {
       if (ev.type === WorkflowContentChangeType.ADD_LINE && ev.from && ev.to) {
         try {
-          next = connectEdge(next, ev.from, ev.to);
+          next = relinkEdge(next, ev.from, ev.to);
+          callbacksRef.current.onHint('');
         } catch (e) {
           callbacksRef.current.onHint((e as Error).message);
           const ctx = ctxRef.current;
@@ -285,13 +287,26 @@ export function Canvas({ flow, order, selected, runById, onSelect, onChange, onH
         callbacksRef.current.onHint('只能从输出端口连到输入端口');
         return false;
       }
-      const err = validateConnect(flowRef.current, from, to);
+      const err = relinkError(flowRef.current, from, to);
       if (err) {
         callbacksRef.current.onHint(err);
         return false;
       }
       return true;
     },
+    [],
+  );
+
+  // 拖已有连线改接时，FlowGram 会先申请删掉原线；只有真的落到新端口（newLineInfo 存在）
+  // 才允许删。落到空白处（silent === false 且没有新线）时保留原线，避免「拖一下线就没了」。
+  // 键盘 Delete 走 canRemove(line)（silent 为 undefined），不受这条限制。
+  const canDeleteLine = useCallback(
+    (
+      _ctx: FreeLayoutPluginContext,
+      _line: unknown,
+      newLineInfo?: unknown,
+      silent?: boolean,
+    ) => !(newLineInfo === undefined && silent === false),
     [],
   );
 
@@ -303,14 +318,25 @@ export function Canvas({ flow, order, selected, runById, onSelect, onChange, onH
           nodeRegistries={ORCH_NODE_REGISTRIES}
           materials={MATERIALS}
           plugins={PLUGINS}
-          twoWayConnection={false}
+          twoWayConnection
           canAddLine={canAddLine}
+          canDeleteLine={canDeleteLine}
           onLoad={handleLoad}
           onContentChange={handleContentChange}
         >
           <OcCanvasToolbar />
         </FreeLayoutEditor>
       </CanvasViewContext.Provider>
+      {flow.nodes.length === 0 ? (
+        <div className="oc-fg-empty" data-testid="oc-fg-empty">
+          <div>从中间资源面板点 + 添加节点</div>
+          <div className="muted">按住节点两侧圆点拖到另一个节点即可连线</div>
+        </div>
+      ) : (
+        <div className="oc-fg-hint" data-testid="oc-fg-hint">
+          拖圆点连线 · 拖连线改接 · 点连线后按 Delete 删除
+        </div>
+      )}
     </div>
   );
 }
