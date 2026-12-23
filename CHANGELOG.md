@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### logo 撞色方案扩充：7 套 → 17 套现代撞色
+
+- `templates/server-cli-web/files/tools/logo-gen/index.mjs` 的 `SCHEMES` 追加 10 套
+  现代撞色（obsidian 曜石黑 / cobalt 钴蓝 / aubergine 茄紫 / emerald 祖母绿 /
+  charcoal 炭灰 / magenta 洋红 / iris 鸢尾紫 / coral 珊瑚橙 / lagoon 泻湖青 / lilac 丁香紫），
+  覆盖暗底亮色、冷暖互补、柔和亮色三类现代趋势，底色与前景均不与已有 7 套重复。
+- `template.json` 的 `scheme` 枚举与面板 `logo-preview.tsx` 的 `SCHEME_PREVIEW` 同步扩充，
+  并新增 `tests/unit/logo-schemes.test.mjs` 钉住「模板选项 ↔ 生成器 ↔ 面板预览」三方一致、
+  色值唯一且每套撞色都能产出 SVG/PNG。
+
 ### 面板主页面分栏：模块间 1px 分隔线可拖改宽（不再是一张张固定卡片岛屿）
 
 - 新增面板通用件 `components/split.tsx`（纯宽度计算在 `split-model.ts`）：工作台的并排模块

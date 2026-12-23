@@ -54,7 +54,7 @@ nx-nx template create server-cli-web --letters xx --dir D:\proj\my-xx --json
 | `description` | string | 写进 package.json 与面板副标题 |
 | `port` | number | serve 端口；留空自动探测（家族从 7920 起） |
 | `vitePort` | number | vite dev 端口；留空自动探测 |
-| `scheme` | enum | logo 撞色：`klein` / `mars` / `hermes` / `tiffany` / `red` / `vandyke` / `prussian` |
+| `scheme` | enum | logo 撞色（17 套）：经典 `klein` / `mars` / `hermes` / `tiffany` / `red` / `vandyke` / `prussian`；现代 `obsidian` / `cobalt` / `aubergine` / `emerald` / `charcoal` / `magenta` / `iris` / `coral` / `lagoon` / `lilac` |
 | `version` | string | 初始版本，默认 `0.1.0` |
 
 ### mono-gf

@@ -13,6 +13,17 @@ export const SCHEME_PREVIEW: Record<string, { name: string; bg: string; fg: stri
   red: { name: '中国红', bg: '#FF0000', fg: '#FAEAD3' },
   vandyke: { name: '凡戴克棕', bg: '#492D22', fg: '#D8C7B5' },
   prussian: { name: '普鲁士蓝', bg: '#003153', fg: '#E5DDD7' },
+  // 现代撞色 10 套（与 templates/server-cli-web/files/tools/logo-gen/index.mjs 同步）
+  obsidian: { name: '曜石黑', bg: '#0B0F1A', fg: '#CCFF00' },
+  cobalt: { name: '钴蓝', bg: '#0047FF', fg: '#FFB347' },
+  aubergine: { name: '茄紫', bg: '#3B0A45', fg: '#F6FF5C' },
+  emerald: { name: '祖母绿', bg: '#064E3B', fg: '#FFB4A2' },
+  charcoal: { name: '炭灰', bg: '#1F2937', fg: '#7DD3FC' },
+  magenta: { name: '洋红', bg: '#E6007A', fg: '#FFF3D6' },
+  iris: { name: '鸢尾紫', bg: '#5B21B6', fg: '#34D399' },
+  coral: { name: '珊瑚橙', bg: '#FF6F61', fg: '#14213D' },
+  lagoon: { name: '泻湖青', bg: '#0E7490', fg: '#FFE066' },
+  lilac: { name: '丁香紫', bg: '#C4B5FD', fg: '#1E1B4B' },
 };
 
 export function LogoPreview({

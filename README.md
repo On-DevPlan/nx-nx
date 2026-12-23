@@ -312,7 +312,7 @@ pnpm gen:actions     # 扫 src/modules/*/actions/*.ts → actions/_manifest.gene
 
 ### logo 生成（模板自带 tools/logo-gen）
 
-零依赖 JS（SVG 真实字体 + PNG 点阵 + ICO 容器），7 套撞色方案。
+零依赖 JS（SVG 真实字体 + PNG 点阵 + ICO 容器），17 套撞色方案（7 套经典 + 10 套现代撞色）。
 **点阵 PNG 只适合 1~3 个字母**——5 字母会明显像素化；SVG 无此限制。
 不预置二进制 logo：每次生成实时产出，杜绝「图与项目名对不上」的漂移。
 

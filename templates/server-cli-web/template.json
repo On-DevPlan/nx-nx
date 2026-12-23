@@ -59,7 +59,7 @@
       "type": "enum",
       "label": "logo 撞色",
       "default": "mars",
-      "values": ["klein", "mars", "hermes", "tiffany", "red", "vandyke", "prussian"]
+      "values": ["klein", "mars", "hermes", "tiffany", "red", "vandyke", "prussian", "obsidian", "cobalt", "aubergine", "emerald", "charcoal", "magenta", "iris", "coral", "lagoon", "lilac"]
     },
     {
       "name": "version",

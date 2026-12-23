@@ -22,6 +22,13 @@ import { deflateSync } from 'node:zlib';
 
 // ---- 撞色方案（背景 + 字母）----
 // 经典撞色短名单：一冷一暖 / 一深一浅，保证小尺寸下字母仍然跳得出来。
+//
+// 2026 追加 10 套「现代撞色」：参考近年趋势报告里反复出现的三组方向——
+//   · 暗底 + 单个高饱和亮色（曜石黑配电光青柠 / 炭灰配天蓝 / 洋红配奶油）
+//   · 冷暖互补硬碰硬（钴蓝配橘橙 / 茄紫配酸黄 / 珊瑚橙配午夜蓝 / 泻湖青配奶油黄）
+//   · 复古新造与柔和亮色（祖母绿配蜜桃 / 鸢尾紫配薄荷 / 丁香紫配墨紫）
+// 底色都不与已有 7 套重复，且 foreground 亮度明显高于（或低于）底色，
+// 16px favicon 与 512px 大图都能一眼认出来。
 export const SCHEMES = {
   klein: { name: '克莱因蓝', bg: '#002EA6', fg: '#FFE76F' },
   mars: { name: '马尔斯绿', bg: '#01847F', fg: '#F9D2E4' },
@@ -30,6 +37,17 @@ export const SCHEMES = {
   red: { name: '中国红', bg: '#FF0000', fg: '#FAEAD3' },
   vandyke: { name: '凡戴克棕', bg: '#492D22', fg: '#D8C7B5' },
   prussian: { name: '普鲁士蓝', bg: '#003153', fg: '#E5DDD7' },
+  // ---- 现代撞色（2026 追加 10 套）----
+  obsidian: { name: '曜石黑', bg: '#0B0F1A', fg: '#CCFF00' },
+  cobalt: { name: '钴蓝', bg: '#0047FF', fg: '#FFB347' },
+  aubergine: { name: '茄紫', bg: '#3B0A45', fg: '#F6FF5C' },
+  emerald: { name: '祖母绿', bg: '#064E3B', fg: '#FFB4A2' },
+  charcoal: { name: '炭灰', bg: '#1F2937', fg: '#7DD3FC' },
+  magenta: { name: '洋红', bg: '#E6007A', fg: '#FFF3D6' },
+  iris: { name: '鸢尾紫', bg: '#5B21B6', fg: '#34D399' },
+  coral: { name: '珊瑚橙', bg: '#FF6F61', fg: '#14213D' },
+  lagoon: { name: '泻湖青', bg: '#0E7490', fg: '#FFE066' },
+  lilac: { name: '丁香紫', bg: '#C4B5FD', fg: '#1E1B4B' },
 };
 
 export const DEFAULT_SCHEME = 'mars';

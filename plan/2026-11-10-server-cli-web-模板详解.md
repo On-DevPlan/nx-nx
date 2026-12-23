@@ -55,7 +55,7 @@ nx-nx template create server-cli-web --letters zz --dir ../nx-zz
 | `description` | string | 「本机工具：TypeScript 版 CLI 与 Web 面板同源」 | 写进 package.json 与面板副标题 |
 | `port` | number | 钩子探测（7920 起） | serve 端口 |
 | `vitePort` | number | 钩子探测（再 +10） | vite dev 端口 |
-| `scheme` | enum | `mars` | logo 撞色（klein/mars/hermes/tiffany/red/vandyke/prussian） |
+| `scheme` | enum | `mars` | logo 撞色（经典：klein/mars/hermes/tiffany/red/vandyke/prussian；现代：obsidian/cobalt/aubergine/emerald/charcoal/magenta/iris/coral/lagoon/lilac） |
 | `version` | string | `0.1.0` | 初始版本号 |
 
 ### 2.2 生成时发生的三件特殊事
@@ -494,7 +494,7 @@ await generated.greet({ name: '世界', loud: false });   // 类型来自 zod sc
 ## 12. logo 生成
 
 `tools/logo-gen/index.mjs`：零依赖纯 JS——SVG（真实字体，任意尺寸清晰）+
-PNG（内置 5x7 点阵字模 + zlib）+ ICO 容器，7 套撞色方案。
+PNG（内置 5x7 点阵字模 + zlib）+ ICO 容器，17 套撞色方案（7 经典 + 10 现代）。
 放在模板自己的 tools/ 而非生成器核心：logo 是**这个模板的偏好**，通用生成器只认识
 「文件」不认识「图片」（由 `afterGenerate` 调用）。
 
